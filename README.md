@@ -1,0 +1,3 @@
+# w1xm realtime sdr UI
+repository for nice UI/associated control scripts for an sdr for the microwave operating position/bigdish capable of handling realtime audio or linking into WSJTX and other programs
+
