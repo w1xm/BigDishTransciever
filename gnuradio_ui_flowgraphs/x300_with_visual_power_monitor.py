@@ -15,8 +15,11 @@ import sip
 from gnuradio import fosphor
 from gnuradio.fft import window
 from PyQt5 import QtCore
-from gnuradio import gr
+from gnuradio import analog
+from gnuradio import blocks
+from gnuradio import filter
 from gnuradio.filter import firdes
+from gnuradio import gr
 import sys
 import signal
 from argparse import ArgumentParser
@@ -93,13 +96,14 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
         ##################################################
         self.samp_rate = samp_rate = 1.25e6
         self.rf_gain = rf_gain = 20
-        self.rf_freq_MHz = rf_freq_MHz = 1296.1
         self.lna_gain = lna_gain = 38
         self.k = k = 1.3806e-23
         self.fudge_gain = fudge_gain = 4
         self.temperature_correction = temperature_correction = 1/(k*samp_rate)*10**(-(rf_gain+lna_gain+fudge_gain)/10)
-        self.rf_freq = rf_freq = rf_freq_MHz *1e6
+        self.rf_freq = rf_freq = 1296.0e6
         self.oversample = oversample = 4
+        self.demod_center = demod_center = 0
+        self.dec_rate = dec_rate = 125
         self.calibrator_mask = calibrator_mask = 0b000000000011
         self.calibrator_cycle_time = calibrator_cycle_time = 2
         self.R = R = 50
@@ -108,6 +112,13 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
         # Blocks
         ##################################################
 
+        self._demod_center_range = qtgui.Range(-5e5, 5e5, 10, 0, 200)
+        self._demod_center_win = qtgui.RangeWidget(self._demod_center_range, self.set_demod_center, "Demod Center Offset", "counter_slider", float, QtCore.Qt.Horizontal)
+        self.top_grid_layout.addWidget(self._demod_center_win, 4, 0, 1, 1)
+        for r in range(4, 5):
+            self.top_grid_layout.setRowStretch(r, 1)
+        for c in range(0, 1):
+            self.top_grid_layout.setColumnStretch(c, 1)
         self.usrp0 = uhd.usrp_source(
             ",".join(("addr=172.25.14.11", '')),
             uhd.stream_args(
@@ -131,19 +142,117 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
         self.usrp0.set_bandwidth(samp_rate, 0)
         self.usrp0.set_gain(rf_gain, 0)
         self.usrp0.set_block_alias("usrp0")
-        self._rf_freq_MHz_range = qtgui.Range(1240, 1300, 0.1, 1296.1, 200)
-        self._rf_freq_MHz_win = qtgui.RangeWidget(self._rf_freq_MHz_range, self.set_rf_freq_MHz, "SDR Center Frequency", "counter_slider", float, QtCore.Qt.Horizontal)
-        self.top_layout.addWidget(self._rf_freq_MHz_win)
+        self.rational_resampler_xxx_0 = filter.rational_resampler_ccc(
+                interpolation=1,
+                decimation=dec_rate,
+                taps=[],
+                fractional_bw=0.4)
+        self.qtgui_waterfall_sink_x_0 = qtgui.waterfall_sink_c(
+            4096, #size
+            window.WIN_BLACKMAN_hARRIS, #wintype
+            0, #fc
+            (samp_rate/dec_rate), #bw
+            "", #name
+            1, #number of inputs
+            None # parent
+        )
+        self.qtgui_waterfall_sink_x_0.set_update_time(0.45)
+        self.qtgui_waterfall_sink_x_0.enable_grid(False)
+        self.qtgui_waterfall_sink_x_0.enable_axis_labels(True)
+
+
+
+        labels = ['', '', '', '', '',
+                  '', '', '', '', '']
+        colors = [3, 0, 0, 0, 0,
+                  0, 0, 0, 0, 0]
+        alphas = [1.0, 1.0, 1.0, 1.0, 1.0,
+                  1.0, 1.0, 1.0, 1.0, 1.0]
+
+        for i in range(1):
+            if len(labels[i]) == 0:
+                self.qtgui_waterfall_sink_x_0.set_line_label(i, "Data {0}".format(i))
+            else:
+                self.qtgui_waterfall_sink_x_0.set_line_label(i, labels[i])
+            self.qtgui_waterfall_sink_x_0.set_color_map(i, colors[i])
+            self.qtgui_waterfall_sink_x_0.set_line_alpha(i, alphas[i])
+
+        self.qtgui_waterfall_sink_x_0.set_intensity_range(-135, -100)
+
+        self._qtgui_waterfall_sink_x_0_win = sip.wrapinstance(self.qtgui_waterfall_sink_x_0.qwidget(), Qt.QWidget)
+
+        self.top_grid_layout.addWidget(self._qtgui_waterfall_sink_x_0_win, 3, 2, 1, 2)
+        for r in range(3, 4):
+            self.top_grid_layout.setRowStretch(r, 1)
+        for c in range(2, 4):
+            self.top_grid_layout.setColumnStretch(c, 1)
+        self.qtgui_freq_sink_x_1 = qtgui.freq_sink_c(
+            1024, #size
+            window.WIN_BLACKMAN_hARRIS, #wintype
+            (rf_freq+demod_center), #fc
+            (samp_rate/dec_rate), #bw
+            "", #name
+            1,
+            None # parent
+        )
+        self.qtgui_freq_sink_x_1.set_update_time(0.1)
+        self.qtgui_freq_sink_x_1.set_y_axis((-130), (-80))
+        self.qtgui_freq_sink_x_1.set_y_label('Relative Gain', 'dB')
+        self.qtgui_freq_sink_x_1.set_trigger_mode(qtgui.TRIG_MODE_FREE, 0.0, 0, "")
+        self.qtgui_freq_sink_x_1.enable_autoscale(False)
+        self.qtgui_freq_sink_x_1.enable_grid(True)
+        self.qtgui_freq_sink_x_1.set_fft_average(1.0)
+        self.qtgui_freq_sink_x_1.enable_axis_labels(True)
+        self.qtgui_freq_sink_x_1.enable_control_panel(True)
+        self.qtgui_freq_sink_x_1.set_fft_window_normalized(False)
+
+
+
+        labels = ['', '', '', '', '',
+            '', '', '', '', '']
+        widths = [1, 1, 1, 1, 1,
+            1, 1, 1, 1, 1]
+        colors = ["blue", "red", "green", "black", "cyan",
+            "magenta", "yellow", "dark red", "dark green", "dark blue"]
+        alphas = [1.0, 1.0, 1.0, 1.0, 1.0,
+            1.0, 1.0, 1.0, 1.0, 1.0]
+
+        for i in range(1):
+            if len(labels[i]) == 0:
+                self.qtgui_freq_sink_x_1.set_line_label(i, "Data {0}".format(i))
+            else:
+                self.qtgui_freq_sink_x_1.set_line_label(i, labels[i])
+            self.qtgui_freq_sink_x_1.set_line_width(i, widths[i])
+            self.qtgui_freq_sink_x_1.set_line_color(i, colors[i])
+            self.qtgui_freq_sink_x_1.set_line_alpha(i, alphas[i])
+
+        self._qtgui_freq_sink_x_1_win = sip.wrapinstance(self.qtgui_freq_sink_x_1.qwidget(), Qt.QWidget)
+        self.top_grid_layout.addWidget(self._qtgui_freq_sink_x_1_win, 3, 0, 1, 2)
+        for r in range(3, 4):
+            self.top_grid_layout.setRowStretch(r, 1)
+        for c in range(0, 2):
+            self.top_grid_layout.setColumnStretch(c, 1)
         self.fosphor_qt_sink_c_0 = fosphor.qt_sink_c()
         self.fosphor_qt_sink_c_0.set_fft_window(window.WIN_BLACKMAN_hARRIS)
         self.fosphor_qt_sink_c_0.set_frequency_range(rf_freq, samp_rate)
         self._fosphor_qt_sink_c_0_win = sip.wrapinstance(self.fosphor_qt_sink_c_0.qwidget(), Qt.QWidget)
-        self.top_layout.addWidget(self._fosphor_qt_sink_c_0_win)
+        self.top_grid_layout.addWidget(self._fosphor_qt_sink_c_0_win, 0, 0, 3, 4)
+        for r in range(0, 3):
+            self.top_grid_layout.setRowStretch(r, 1)
+        for c in range(0, 4):
+            self.top_grid_layout.setColumnStretch(c, 1)
+        self.blocks_multiply_xx_0 = blocks.multiply_vcc(1)
+        self.analog_sig_source_x_0 = analog.sig_source_c(samp_rate, analog.GR_COS_WAVE, (-demod_center), 1, 0, 0)
 
 
         ##################################################
         # Connections
         ##################################################
+        self.connect((self.analog_sig_source_x_0, 0), (self.blocks_multiply_xx_0, 1))
+        self.connect((self.blocks_multiply_xx_0, 0), (self.rational_resampler_xxx_0, 0))
+        self.connect((self.rational_resampler_xxx_0, 0), (self.qtgui_freq_sink_x_1, 0))
+        self.connect((self.rational_resampler_xxx_0, 0), (self.qtgui_waterfall_sink_x_0, 0))
+        self.connect((self.usrp0, 0), (self.blocks_multiply_xx_0, 0))
         self.connect((self.usrp0, 0), (self.fosphor_qt_sink_c_0, 0))
 
 
@@ -161,7 +270,10 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
     def set_samp_rate(self, samp_rate):
         self.samp_rate = samp_rate
         self.set_temperature_correction(1/(self.k*self.samp_rate)*10**(-(self.rf_gain+self.lna_gain+self.fudge_gain)/10))
+        self.analog_sig_source_x_0.set_sampling_freq(self.samp_rate)
         self.fosphor_qt_sink_c_0.set_frequency_range(self.rf_freq, self.samp_rate)
+        self.qtgui_freq_sink_x_1.set_frequency_range((self.rf_freq+self.demod_center), (self.samp_rate/self.dec_rate))
+        self.qtgui_waterfall_sink_x_0.set_frequency_range(0, (self.samp_rate/self.dec_rate))
         self.usrp0.set_samp_rate(self.samp_rate)
         self.usrp0.set_bandwidth(self.samp_rate, 0)
         self.usrp0.set_bandwidth(self.samp_rate, 1)
@@ -176,13 +288,6 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
         self.usrp0.set_gain(self.rf_gain, 1)
         self.usrp0.set_gain(self.rf_gain, 2)
         self.usrp0.set_gain(self.rf_gain, 3)
-
-    def get_rf_freq_MHz(self):
-        return self.rf_freq_MHz
-
-    def set_rf_freq_MHz(self, rf_freq_MHz):
-        self.rf_freq_MHz = rf_freq_MHz
-        self.set_rf_freq(self.rf_freq_MHz *1e6)
 
     def get_lna_gain(self):
         return self.lna_gain
@@ -217,6 +322,7 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
     def set_rf_freq(self, rf_freq):
         self.rf_freq = rf_freq
         self.fosphor_qt_sink_c_0.set_frequency_range(self.rf_freq, self.samp_rate)
+        self.qtgui_freq_sink_x_1.set_frequency_range((self.rf_freq+self.demod_center), (self.samp_rate/self.dec_rate))
         self.usrp0.set_center_freq(self.rf_freq, 0)
         self.usrp0.set_center_freq(self.rf_freq, 1)
         self.usrp0.set_center_freq(self.rf_freq, 2)
@@ -227,6 +333,22 @@ class x300_with_visual_power_monitor(gr.top_block, Qt.QWidget):
 
     def set_oversample(self, oversample):
         self.oversample = oversample
+
+    def get_demod_center(self):
+        return self.demod_center
+
+    def set_demod_center(self, demod_center):
+        self.demod_center = demod_center
+        self.analog_sig_source_x_0.set_frequency((-self.demod_center))
+        self.qtgui_freq_sink_x_1.set_frequency_range((self.rf_freq+self.demod_center), (self.samp_rate/self.dec_rate))
+
+    def get_dec_rate(self):
+        return self.dec_rate
+
+    def set_dec_rate(self, dec_rate):
+        self.dec_rate = dec_rate
+        self.qtgui_freq_sink_x_1.set_frequency_range((self.rf_freq+self.demod_center), (self.samp_rate/self.dec_rate))
+        self.qtgui_waterfall_sink_x_0.set_frequency_range(0, (self.samp_rate/self.dec_rate))
 
     def get_calibrator_mask(self):
         return self.calibrator_mask
