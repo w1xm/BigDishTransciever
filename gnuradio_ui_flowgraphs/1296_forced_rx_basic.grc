@@ -57,18 +57,6 @@ blocks:
     coordinate: [480, 84.0]
     rotation: 0
     state: enabled
-- name: calibrator_mask
-  id: variable
-  parameters:
-    comment: ''
-    value: '0b000000000011'
-  states:
-    bus_sink: false
-    bus_source: false
-    bus_structure: null
-    coordinate: [352, 84.0]
-    rotation: 0
-    state: enabled
 - name: dec_rate
   id: variable
   parameters:
@@ -138,6 +126,18 @@ blocks:
     coordinate: [1024, 124.0]
     rotation: 0
     state: true
+- name: output_mask
+  id: variable
+  parameters:
+    comment: ''
+    value: '0b000000000001'
+  states:
+    bus_sink: false
+    bus_source: false
+    bus_structure: null
+    coordinate: [352, 84.0]
+    rotation: 0
+    state: enabled
 - name: oversample
   id: variable
   parameters:
@@ -547,16 +547,16 @@ blocks:
       print(temp_gpio_bank)
 
 
-      calibrator_control_mask = self.calibrator_mask
+      control_mask = self.output_mask
 
 
-      self.usrp0.set_gpio_attr(''FP0A'', ''CTRL'', 0x000, 0xFFF ^ calibrator_control_mask)  #set
+      self.usrp0.set_gpio_attr(''FP0A'', ''CTRL'', 0x000, 0xFFF ^ control_mask)  #set
       pins 2 and 3 manual
 
-      self.usrp0.set_gpio_attr(''FP0A'', ''DDR'', 0xFFF, calibrator_control_mask)
-      #set pins 2 and 3 as output
+      self.usrp0.set_gpio_attr(''FP0A'', ''DDR'', 0xFFF, control_mask) #set pins 2
+      and 3 as output
 
-      self.usrp0.set_gpio_attr(''FP0A'', ''OUT'', 0x001 , calibrator_control_mask)
+      self.usrp0.set_gpio_attr(''FP0A'', ''OUT'', 0x001 , control_mask)
 
 
       #temp_gpio_ctrl = self.uhd_usrp_source_0.get_gpio_attr("FP0A","CTRL")
@@ -585,7 +585,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [16, 100.0]
+    coordinate: [40, 140.0]
     rotation: 0
     state: true
 - name: usrp0
