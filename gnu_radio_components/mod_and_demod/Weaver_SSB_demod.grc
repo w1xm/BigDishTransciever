@@ -33,18 +33,6 @@ options:
     state: enabled
 
 blocks:
-- name: af_samp_rate
-  id: variable
-  parameters:
-    comment: ''
-    value: rf_samp_rate/dec_rate
-  states:
-    bus_sink: false
-    bus_source: false
-    bus_structure: null
-    coordinate: [384, 116.0]
-    rotation: 0
-    state: enabled
 - name: offset_sign
   id: variable
   parameters:
@@ -185,23 +173,6 @@ blocks:
     coordinate: [904, 280.0]
     rotation: 0
     state: enabled
-- name: dec_rate
-  id: parameter
-  parameters:
-    alias: ''
-    comment: ''
-    hide: none
-    label: decimation
-    short_id: ''
-    type: intx
-    value: '3'
-  states:
-    bus_sink: false
-    bus_source: false
-    bus_structure: null
-    coordinate: [384, 12.0]
-    rotation: 0
-    state: enabled
 - name: low_pass_filter_0
   id: low_pass_filter
   parameters:
@@ -210,14 +181,14 @@ blocks:
     beta: '6.76'
     comment: ''
     cutoff_freq: ssb_filter_bw/2
-    decim: dec_rate
+    decim: '1'
     gain: '1'
     interp: '1'
     maxoutbuf: '0'
     minoutbuf: '0'
-    samp_rate: rf_samp_rate
+    samp_rate: samp_rate
     type: fir_filter_ccf
-    width: ssb_filter_bw/20
+    width: min(ssb_low_cutoff, ssb_filter_bw/20)
     win: window.WIN_BLACKMAN
   states:
     bus_sink: false
@@ -232,7 +203,7 @@ blocks:
     affinity: ''
     alias: ''
     comment: ''
-    label: rf_in
+    label: in
     maxoutbuf: '0'
     minoutbuf: '0'
     num_streams: '1'
@@ -246,16 +217,16 @@ blocks:
     coordinate: [168, 252.0]
     rotation: 0
     state: enabled
-- name: rf_samp_rate
+- name: samp_rate
   id: parameter
   parameters:
     alias: ''
     comment: ''
     hide: none
-    label: rf sample rate
+    label: sample rate
     short_id: ''
     type: eng_float
-    value: 100e3
+    value: 48e3
   states:
     bus_sink: false
     bus_source: false
@@ -326,7 +297,7 @@ blocks:
     minoutbuf: '0'
     offset: '0'
     phase: '0'
-    samp_rate: rf_samp_rate
+    samp_rate: samp_rate
     showports: 'False'
     type: complex
     waveform: analog.GR_COS_WAVE
@@ -349,7 +320,7 @@ blocks:
     minoutbuf: '0'
     offset: '0'
     phase: '0'
-    samp_rate: af_samp_rate
+    samp_rate: samp_rate
     showports: 'False'
     type: complex
     waveform: analog.GR_COS_WAVE

@@ -228,10 +228,9 @@ blocks:
     affinity: ''
     alias: ''
     comment: ''
-    dec_rate: '1'
     maxoutbuf: '0'
     minoutbuf: '0'
-    rf_samp_rate: samp_rate*int_rate/dec_rate
+    samp_rate: 48e3
     sideband: '''upper'''
     ssb_high_cutoff: 24e3
     ssb_low_cutoff: '20.0'
@@ -811,7 +810,7 @@ blocks:
     bus_structure: null
     coordinate: [40, 140.0]
     rotation: 0
-    state: true
+    state: disabled
 - name: usrp0
   id: uhd_usrp_source
   parameters:

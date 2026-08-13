@@ -33,18 +33,6 @@ options:
     state: enabled
 
 blocks:
-- name: af_samp_rate
-  id: variable
-  parameters:
-    comment: ''
-    value: rf_samp_rate/dec_rate
-  states:
-    bus_sink: false
-    bus_source: false
-    bus_structure: null
-    coordinate: [416, 20.0]
-    rotation: 0
-    state: enabled
 - name: dec_rate
   id: variable
   parameters:
@@ -57,11 +45,11 @@ blocks:
     coordinate: [312, 20.0]
     rotation: 0
     state: enabled
-- name: rf_samp_rate
+- name: samp_rate
   id: variable
   parameters:
     comment: ''
-    value: 128e3
+    value: 48e3
   states:
     bus_sink: false
     bus_source: false
@@ -75,11 +63,10 @@ blocks:
     affinity: ''
     alias: ''
     comment: ''
-    dec_rate: dec_rate
     maxoutbuf: '0'
     minoutbuf: '0'
-    rf_samp_rate: rf_samp_rate
-    sideband: '''lower'''
+    samp_rate: 48e3
+    sideband: '''upper'''
     ssb_high_cutoff: 3.0e3
     ssb_low_cutoff: '20.0'
   states:
@@ -120,7 +107,7 @@ blocks:
     minoutbuf: '0'
     offset: '0'
     phase: '0'
-    samp_rate: rf_samp_rate
+    samp_rate: samp_rate
     showports: 'False'
     type: complex
     waveform: analog.GR_COS_WAVE
@@ -143,7 +130,7 @@ blocks:
     minoutbuf: '0'
     offset: '0'
     phase: '0'
-    samp_rate: rf_samp_rate
+    samp_rate: samp_rate
     showports: 'False'
     type: complex
     waveform: analog.GR_COS_WAVE
@@ -190,7 +177,7 @@ blocks:
     autoscale: 'False'
     average: '1.0'
     axislabels: 'True'
-    bw: rf_samp_rate
+    bw: samp_rate
     color1: '"blue"'
     color10: '"dark blue"'
     color2: '"red"'
@@ -271,7 +258,7 @@ blocks:
     autoscale: 'False'
     average: '1.0'
     axislabels: 'True'
-    bw: af_samp_rate
+    bw: samp_rate
     color1: '"blue"'
     color10: '"dark blue"'
     color2: '"red"'
