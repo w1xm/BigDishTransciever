@@ -46,6 +46,7 @@ Control interface
 
 import threading
 import time
+import sys
 
 import numpy as np
 import pmt
@@ -147,7 +148,7 @@ class ptt_burst_gate(gr.basic_block):
             if pmt.is_real(cdr):
                 at = pmt.to_double(cdr)
         else:
-            gr.log.warn("ptt_burst_gate: unrecognised PTT message, ignored")
+            print("ptt_burst_gate: unrecognised PTT message, ignored")
             return
         self.set_ptt(key, at)
 
@@ -217,8 +218,13 @@ class ptt_burst_gate(gr.basic_block):
         # Only the ACTIVE state needs input; IDLE and CLOSING must be able to
         # run with an empty (or stalled) upstream.
         need = noutput_items if self._state == _ACTIVE else 0
-        for i in range(len(ninputs)):
+        try:
+            n = len(ninputs)            # pre-3.8: mutable sequence, filled in place
+        except TypeError:
+            return [need] * int(ninputs)  # 3.8+: integer port count, return a list
+        for i in range(n):
             ninputs[i] = need
+        return ninputs
 
     def general_work(self, input_items, output_items):
         inp = input_items[0]
@@ -269,7 +275,7 @@ class ptt_burst_gate(gr.basic_block):
                 return n
 
             if timed_out:
-                gr.log.warn("ptt_burst_gate: max_burst_secs exceeded, forcing EOB")
+                print("ptt_burst_gate: max_burst_secs exceeded, forcing EOB")
             self._begin_tail()
             self._state = _CLOSING
 
