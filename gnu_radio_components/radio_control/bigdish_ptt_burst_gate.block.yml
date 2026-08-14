@@ -1,0 +1,83 @@
+id: bigdish_ptt_burst_gate
+label: PTT Burst Gate
+category: '[bigdish]/RF control'
+
+templates:
+  imports: import ptt_burst_gate
+  make: |-
+    ptt_burst_gate.ptt_burst_gate(
+        usrp_sink=None,
+        samp_rate=${samp_rate},
+        time_margin=${time_margin},
+        ramp_len=${ramp_len},
+        idle_mode=${idle_mode},
+        max_burst_secs=${max_burst_secs})
+  callbacks:
+    - set_ptt(${ptt})
+
+parameters:
+- id: samp_rate
+  label: Sample Rate
+  dtype: float
+  default: samp_rate
+
+- id: time_margin
+  label: TX Time Margin (s)
+  dtype: float
+  default: '10e-3'
+
+- id: ramp_len
+  label: Ramp Length (samples)
+  dtype: int
+  default: '0'
+
+- id: idle_mode
+  label: While Unkeyed
+  dtype: string
+  default: block
+  options: [block, drop]
+  option_labels: [Back-pressure upstream, Drop samples]
+
+- id: max_burst_secs
+  label: Max Burst (s, 0=off)
+  dtype: float
+  default: '0.0'
+
+- id: ptt
+  label: PTT
+  dtype: bool
+  default: 'False'
+
+inputs:
+- domain: stream
+  dtype: complex
+- domain: message
+  id: ptt
+  optional: true
+
+outputs:
+- domain: stream
+  dtype: complex
+- domain: message
+  id: state
+  optional: true
+
+documentation: |-
+  Converts a boolean PTT signal into timed tx_sob / tx_time / tx_eob bursts
+  for uhd_usrp_sink, so a USRP sharing one TX/RX port switches its ATR state
+  machine correctly for half-duplex operation.
+
+  While unkeyed the block produces no output at all -- this is required, since
+  any untagged samples reaching usrp_sink are transmitted as a continuous
+  stream and hold the ATR in the TX state.
+
+  The USRP sink handle must be bound after block construction (GRC cannot
+  order a raw reference dependency). Add a Python Snippet, section
+  "Main after init":
+
+      self.bigdish_ptt_burst_gate_0.set_usrp(self.uhd_usrp_sink_0)
+
+  Without it the block falls back to host time.time(), which is only correct
+  if the device clock has been set to the host/UTC epoch.
+
+file_format: 1
