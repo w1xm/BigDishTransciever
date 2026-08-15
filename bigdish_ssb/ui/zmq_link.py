@@ -1,0 +1,151 @@
+"""ZMQ transport between the UI and the flowgraph process, as Qt signals.
+
+Two daemon threads:
+  * a REQ worker draining a priority queue of JSON commands ('ptt off' and
+    emergency traffic jumps the queue),
+  * a SUB listener for the status/burst/event topics and the raw FFT frames.
+
+All results surface as Qt signals on the main thread. Nothing else in the
+UI may touch these sockets.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import queue
+import threading
+import time
+
+import numpy as np
+import zmq
+from PyQt5 import QtCore
+
+PRIORITY_URGENT = 0   # emergency unkey
+PRIORITY_NORMAL = 1
+
+REQUEST_TIMEOUT_MS = 300
+ALIVE_TIMEOUT_S = 3.0
+
+
+class ZmqRadioLink(QtCore.QObject):
+    status_received = QtCore.pyqtSignal(dict)
+    burst_received = QtCore.pyqtSignal(dict)
+    event_received = QtCore.pyqtSignal(dict)
+    fft_frame = QtCore.pyqtSignal(object)          # np.ndarray float32
+    command_finished = QtCore.pyqtSignal(dict, dict)  # request, reply
+    command_failed = QtCore.pyqtSignal(dict, str)     # request, error
+    alive_changed = QtCore.pyqtSignal(bool)
+
+    def __init__(self, cfg, parent=None):
+        super().__init__(parent)
+        self._cfg = cfg
+        self._ctx = zmq.Context.instance()
+        self._queue: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = itertools.count()
+        self._stop = threading.Event()
+        self._last_status = 0.0
+        self._alive = False
+
+        self._req_thread = threading.Thread(
+            target=self._req_loop, name="zmq-req", daemon=True)
+        self._sub_thread = threading.Thread(
+            target=self._sub_loop, name="zmq-sub", daemon=True)
+
+        # liveness watched from the Qt side so the signal lands on the GUI thread
+        self._alive_timer = QtCore.QTimer(self)
+        self._alive_timer.timeout.connect(self._check_alive)
+        self._alive_timer.start(500)
+
+    def start(self):
+        self._req_thread.start()
+        self._sub_thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    @property
+    def alive(self) -> bool:
+        return self._alive
+
+    # ------------------------------------------------------------------
+
+    def send(self, request: dict, urgent: bool = False):
+        """Queue a JSON command; result arrives via command_finished/failed."""
+        prio = PRIORITY_URGENT if urgent else PRIORITY_NORMAL
+        self._queue.put((prio, next(self._seq), request))
+
+    def _check_alive(self):
+        now_alive = (time.monotonic() - self._last_status) < ALIVE_TIMEOUT_S
+        if now_alive != self._alive:
+            self._alive = now_alive
+            self.alive_changed.emit(now_alive)
+
+    # ------------------------------------------------------------------
+    # worker threads
+    # ------------------------------------------------------------------
+
+    def _make_req_socket(self):
+        sock = self._ctx.socket(zmq.REQ)
+        sock.setsockopt(zmq.REQ_RELAXED, 1)
+        sock.setsockopt(zmq.REQ_CORRELATE, 1)
+        sock.setsockopt(zmq.RCVTIMEO, REQUEST_TIMEOUT_MS)
+        sock.setsockopt(zmq.SNDTIMEO, REQUEST_TIMEOUT_MS)
+        sock.setsockopt(zmq.LINGER, 0)
+        sock.connect(self._cfg.zmq.control)
+        return sock
+
+    def _req_loop(self):
+        sock = self._make_req_socket()
+        while not self._stop.is_set():
+            try:
+                _, _, request = self._queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                sock.send(json.dumps(request).encode())
+                reply = json.loads(sock.recv())
+                self.command_finished.emit(request, reply)
+            except zmq.ZMQError as exc:
+                self.command_failed.emit(request, str(exc))
+        sock.close(linger=0)
+
+    def _sub_loop(self):
+        status = self._ctx.socket(zmq.SUB)
+        status.connect(self._cfg.zmq.status)
+        status.setsockopt(zmq.SUBSCRIBE, b"")
+
+        fft = self._ctx.socket(zmq.SUB)
+        fft.connect(self._cfg.zmq.fft)
+        fft.setsockopt(zmq.SUBSCRIBE, b"")
+        # frames are disposable; keep the receive queue shallow
+        fft.setsockopt(zmq.RCVHWM, 4)
+
+        poller = zmq.Poller()
+        poller.register(status, zmq.POLLIN)
+        poller.register(fft, zmq.POLLIN)
+
+        while not self._stop.is_set():
+            ready = dict(poller.poll(200))
+            if status in ready:
+                topic, raw = status.recv_multipart()
+                try:
+                    payload = json.loads(raw)
+                except ValueError:
+                    continue
+                topic = topic.decode()
+                if topic == "status":
+                    self._last_status = time.monotonic()
+                    self.status_received.emit(payload)
+                elif topic == "burst":
+                    self.burst_received.emit(payload)
+                elif topic == "event":
+                    self.event_received.emit(payload)
+            if fft in ready:
+                frame = fft.recv()
+                # drain to the newest frame; stale spectra are worthless
+                while fft.poll(0):
+                    frame = fft.recv()
+                self.fft_frame.emit(np.frombuffer(frame, dtype=np.float32))
+        status.close(linger=0)
+        fft.close(linger=0)

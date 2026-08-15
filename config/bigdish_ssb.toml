@@ -1,0 +1,49 @@
+# BigDish SSB transceiver configuration.
+# Read by both `python -m bigdish_ssb.flowgraph` and `python -m bigdish_ssb.ui`.
+# Any key omitted here falls back to the default in bigdish_ssb/config.py.
+
+[usrp]
+addr = "172.25.14.11"
+center_freq = 1296.0e6
+samp_rate = 1.25e6
+rx_gain = 20.0
+tx_gain = 20.0
+clock_source = "external"
+# FP0A forced-RX GPIO (pin0 ATR out, pin1 confirm in). Not used by the
+# current TX-capable feeds; enable only for a future feed that needs it,
+# after verifying polarity on the bench.
+gpio_control = false
+
+[radio]
+sideband = "upper"
+ssb_low_cutoff = 20.0
+ssb_high_cutoff = 3.0e3
+max_burst_secs = 120.0   # burst-gate dead man; last resort behind sequencer + watchdog
+time_margin = 3e-3
+ramp_ms = 2.0
+tx_drive = 0.7
+mic_gain = 1.0
+af_gain = 1.0
+
+[audio]
+samp_rate = 48000
+mic_device = ""       # pipewire name; "" = default. For WSJT-X point at a virtual source.
+speaker_device = ""   # pipewire name; "" = default. For WSJT-X point at a virtual sink.
+
+[zmq]
+control = "tcp://127.0.0.1:5601"   # REQ/REP JSON commands
+status = "tcp://127.0.0.1:5602"    # PUB JSON: status / burst / event topics
+fft = "tcp://127.0.0.1:5603"       # PUB raw float32 FFT frames
+
+[fft]
+size = 2048
+rate_fps = 20.0
+
+[sequencer]
+uri = "ws://172.25.15.11:8765"
+user = ""
+client_path = "~/Projects/BigDish_Sequencing/client"   # where sequencer_client.py lives
+
+[ui]
+ptt_key = "F13"        # foot pedals usually enumerate as HID keyboards
+waterfall_rows = 512
