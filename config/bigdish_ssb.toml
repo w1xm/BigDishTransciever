@@ -7,7 +7,7 @@ addr = "172.25.14.11"
 center_freq = 1296.0e6
 samp_rate = 1.25e6
 rx_gain = 20.0
-tx_gain = 20.0
+tx_gain = 0.0
 clock_source = "external"
 # FP0A forced-RX GPIO (pin0 ATR out, pin1 confirm in). Not used by the
 # current TX-capable feeds; enable only for a future feed that needs it,
@@ -18,7 +18,7 @@ gpio_control = false
 sideband = "upper"
 ssb_low_cutoff = 20.0
 ssb_high_cutoff = 3.0e3
-max_burst_secs = 120.0   # burst-gate dead man; last resort behind sequencer + watchdog
+max_burst_secs = 60.0   # burst-gate dead man; last resort behind sequencer + watchdog
 # must cover get_time_now() readback + host->X300 send path; 3 ms proved
 # too tight in the full app (late bursts -> "cmd time errors" storms)
 time_margin = 15e-3
@@ -47,7 +47,7 @@ audio_size = 1024   # audio monitor FFT length (48 kHz -> ~47 Hz/bin)
 [sequencer]
 uri = "ws://172.25.15.11:8765"
 user = ""
-client_path = "~/Projects/BigDish_Sequencing/client"   # where sequencer_client.py lives
+client_path = "~/BigDish_Programs/BigDish_Sequencing/client"   # where sequencer_client.py lives
 
 [ui]
 ptt_key = "F13"        # foot pedals usually enumerate as HID keyboards
