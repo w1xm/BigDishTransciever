@@ -33,6 +33,8 @@ class ZmqRadioLink(QtCore.QObject):
     burst_received = QtCore.pyqtSignal(dict)
     event_received = QtCore.pyqtSignal(dict)
     fft_frame = QtCore.pyqtSignal(object)          # np.ndarray float32
+    mic_fft_frame = QtCore.pyqtSignal(object)      # np.ndarray float32 (audio)
+    spk_fft_frame = QtCore.pyqtSignal(object)      # np.ndarray float32 (audio)
     command_finished = QtCore.pyqtSignal(dict, dict)  # request, reply
     command_failed = QtCore.pyqtSignal(dict, str)     # request, error
     alive_changed = QtCore.pyqtSignal(bool)
@@ -115,15 +117,25 @@ class ZmqRadioLink(QtCore.QObject):
         status.connect(self._cfg.zmq.status)
         status.setsockopt(zmq.SUBSCRIBE, b"")
 
-        fft = self._ctx.socket(zmq.SUB)
-        fft.connect(self._cfg.zmq.fft)
-        fft.setsockopt(zmq.SUBSCRIBE, b"")
-        # frames are disposable; keep the receive queue shallow
-        fft.setsockopt(zmq.RCVHWM, 4)
+        def fft_socket(addr):
+            s = self._ctx.socket(zmq.SUB)
+            s.connect(addr)
+            s.setsockopt(zmq.SUBSCRIBE, b"")
+            # frames are disposable; keep the receive queue shallow
+            s.setsockopt(zmq.RCVHWM, 4)
+            return s
+
+        fft = fft_socket(self._cfg.zmq.fft)
+        fft_signals = [
+            (fft, self.fft_frame),
+            (fft_socket(self._cfg.zmq.mic_fft), self.mic_fft_frame),
+            (fft_socket(self._cfg.zmq.spk_fft), self.spk_fft_frame),
+        ]
 
         poller = zmq.Poller()
         poller.register(status, zmq.POLLIN)
-        poller.register(fft, zmq.POLLIN)
+        for sock, _ in fft_signals:
+            poller.register(sock, zmq.POLLIN)
 
         while not self._stop.is_set():
             ready = dict(poller.poll(200))
@@ -141,11 +153,13 @@ class ZmqRadioLink(QtCore.QObject):
                     self.burst_received.emit(payload)
                 elif topic == "event":
                     self.event_received.emit(payload)
-            if fft in ready:
-                frame = fft.recv()
-                # drain to the newest frame; stale spectra are worthless
-                while fft.poll(0):
-                    frame = fft.recv()
-                self.fft_frame.emit(np.frombuffer(frame, dtype=np.float32))
+            for sock, signal in fft_signals:
+                if sock in ready:
+                    frame = sock.recv()
+                    # drain to the newest frame; stale spectra are worthless
+                    while sock.poll(0):
+                        frame = sock.recv()
+                    signal.emit(np.frombuffer(frame, dtype=np.float32))
         status.close(linger=0)
-        fft.close(linger=0)
+        for sock, _ in fft_signals:
+            sock.close(linger=0)

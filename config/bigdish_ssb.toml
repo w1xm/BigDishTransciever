@@ -34,10 +34,13 @@ speaker_device = ""   # pipewire name; "" = default. For WSJT-X point at a virtu
 control = "tcp://127.0.0.1:5601"   # REQ/REP JSON commands
 status = "tcp://127.0.0.1:5602"    # PUB JSON: status / burst / event topics
 fft = "tcp://127.0.0.1:5603"       # PUB raw float32 FFT frames
+mic_fft = "tcp://127.0.0.1:5604"   # PUB audio FFT: mic input (post mic-gain)
+spk_fft = "tcp://127.0.0.1:5605"   # PUB audio FFT: demodulated RX audio
 
 [fft]
 size = 2048
 rate_fps = 20.0
+audio_size = 1024   # audio monitor FFT length (48 kHz -> ~47 Hz/bin)
 
 [sequencer]
 uri = "ws://172.25.15.11:8765"

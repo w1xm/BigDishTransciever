@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PyQt5 import QtCore, QtWidgets
 
+from bigdish_ssb.ui.audio_fft_widget import AudioFftWidget
 from bigdish_ssb.ui.controls_panel import ControlsPanel
 from bigdish_ssb.ui.fft_widget import FftWidget
 from bigdish_ssb.ui.ptt_input import PttButton, PttKeyFilter
@@ -68,8 +69,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # ---- right: radio controls ----
         self.controls = ControlsPanel(controller)
+        self.audio_fft = AudioFftWidget(cfg)
         right = QtWidgets.QVBoxLayout()
         right.addWidget(self.controls)
+        right.addWidget(self.audio_fft)
         right.addStretch(1)
         right_w = QtWidgets.QWidget()
         right_w.setLayout(right)
@@ -91,7 +94,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # ---- controller wiring ----
         link = controller._link
         link.fft_frame.connect(self.fft.on_fft_frame)
+        link.mic_fft_frame.connect(self.audio_fft.on_mic_frame)
+        link.spk_fft_frame.connect(self.audio_fft.on_spk_frame)
         controller.radio_state.connect(self.fft.on_radio_state)
+        controller.radio_state.connect(self.audio_fft.on_radio_state)
         controller.flowgraph_alive.connect(self._on_alive)
         controller.phase_changed.connect(self._on_phase)
         controller.tx_denied.connect(

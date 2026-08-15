@@ -57,12 +57,18 @@ class ZmqConfig:
     control: str = "tcp://127.0.0.1:5601"
     status: str = "tcp://127.0.0.1:5602"
     fft: str = "tcp://127.0.0.1:5603"
+    # audio-band monitor spectra: mic input (post mic-gain) and demodulated
+    # RX audio (pre AF gain). Separate sockets because the two taps live in
+    # different clock domains (sound card vs USRP/throttle).
+    mic_fft: str = "tcp://127.0.0.1:5604"
+    spk_fft: str = "tcp://127.0.0.1:5605"
 
 
 @dataclasses.dataclass
 class FftConfig:
     size: int = 2048
     rate_fps: float = 20.0
+    audio_size: int = 1024
 
 
 @dataclasses.dataclass

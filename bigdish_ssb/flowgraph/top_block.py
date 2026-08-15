@@ -139,10 +139,37 @@ class SSBTransceiver(gr.top_block):
         self.connect(self._rf_in, self.fft_v, self.fft_keep, self.fft_fft,
                      self.fft_mag, self.fft_log, self.fft_pub)
 
+        # ---------------- audio monitor FFTs ----------------
+        # Mic tap (post mic-gain, pre AGC: shows the true input level) and
+        # RX-audio tap (demod output, pre AF gain so the volume slider does
+        # not move the display). Two independent chains on two sockets: the
+        # taps are paced by different clocks (sound card vs USRP/throttle),
+        # so joining them through one selector/adder would let buffer drift
+        # back-pressure the TX chain. The UI picks which one to draw.
+        self._mic_fft = self._build_audio_fft(
+            self.mic_gain, cfg.zmq.mic_fft, af_rate)
+        self._spk_fft = self._build_audio_fft(
+            self.ssb_demod, cfg.zmq.spk_fft, af_rate)
+
         # ---------------- burst-gate state tap ----------------
         self._burst_callback = burst_callback
         self.burst_tap = msg_tap(self._on_burst_msg)
         self.msg_connect((self.gate, "state"), (self.burst_tap, "in"))
+
+    def _build_audio_fft(self, tap, addr, af_rate):
+        """Float audio tap -> log-magnitude FFT frames -> zmq pub."""
+        size = self.cfg.fft.audio_size
+        keep = max(1, int(af_rate / size / self.cfg.fft.rate_fps))
+        v = blocks.stream_to_vector(gr.sizeof_float, size)
+        k = blocks.keep_one_in_n(gr.sizeof_float * size, keep)
+        f = fft.fft_vfc(size, True, window.blackmanharris(size))
+        m = blocks.complex_to_mag_squared(size)
+        # normalise so a full-scale tone sits near 0 dB
+        l = blocks.nlog10_ff(10, size, -20 * math.log10(size))
+        p = zeromq.pub_sink(gr.sizeof_float, size, addr, 100, False, -1, "",
+                            True, True)
+        self.connect(tap, v, k, f, m, l, p)
+        return (v, k, f, m, l, p)
 
     # ------------------------------------------------------------------
     # RF endpoint construction
