@@ -111,11 +111,8 @@ class SSBTransceiver(gr.top_block):
             ssb_low_cutoff=cfg.radio.ssb_low_cutoff,
         )
         self.af_gain = blocks.multiply_const_ff(cfg.radio.af_gain)
-        # ok_to_block=False: if the output device stalls or disappears
-        # (e.g. headphones unplugged) the sink drops audio instead of
-        # back-pressuring and freezing the whole RX chain.
         self.spk_sink, self._spk_device = audio_devices.open_with_fallback(
-            lambda dev: audio.sink(af_rate, dev, False),
+            lambda dev: _make_nonblocking_sink(af_rate, dev),
             cfg.audio.speaker_device, "playback", log)
 
         self.connect(self.rx_lo, (self.rx_mixer, 1))
@@ -332,7 +329,7 @@ class SSBTransceiver(gr.top_block):
                 self.cfg.audio.mic_device = mic_device
                 self.connect(self.mic_src, self.mic_gain)
             if speaker_device and speaker_device != self._spk_device:
-                new_sink = audio.sink(af_rate, speaker_device, False)
+                new_sink = _make_nonblocking_sink(af_rate, speaker_device)
                 self.disconnect(self.af_gain, self.spk_sink)
                 self.spk_sink = new_sink
                 self._spk_device = speaker_device
@@ -374,3 +371,18 @@ class SSBTransceiver(gr.top_block):
 def uhd_time_spec(secs):
     from gnuradio import uhd
     return uhd.time_spec(secs)
+
+
+def _make_nonblocking_sink(samp_rate, device):
+    """Audio sink with ok_to_block=False, so a stalled/vanished output
+    device (headphones unplugged) drops audio instead of back-pressuring
+    and freezing the whole RX chain.
+
+    GR's ALSA sink does not raise cleanly on a bad device in non-blocking
+    mode (it retries the open forever and can segfault), so validate the
+    device with a briefly-constructed blocking sink first — that one does
+    raise RuntimeError, which lets the fallback chain work.
+    """
+    probe = audio.sink(int(samp_rate), device, True)
+    del probe
+    return audio.sink(int(samp_rate), device, False)
