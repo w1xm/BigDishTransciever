@@ -111,8 +111,11 @@ class SSBTransceiver(gr.top_block):
             ssb_low_cutoff=cfg.radio.ssb_low_cutoff,
         )
         self.af_gain = blocks.multiply_const_ff(cfg.radio.af_gain)
+        # ok_to_block=False: if the output device stalls or disappears
+        # (e.g. headphones unplugged) the sink drops audio instead of
+        # back-pressuring and freezing the whole RX chain.
         self.spk_sink, self._spk_device = audio_devices.open_with_fallback(
-            lambda dev: audio.sink(af_rate, dev, True),
+            lambda dev: audio.sink(af_rate, dev, False),
             cfg.audio.speaker_device, "playback", log)
 
         self.connect(self.rx_lo, (self.rx_mixer, 1))
@@ -329,7 +332,7 @@ class SSBTransceiver(gr.top_block):
                 self.cfg.audio.mic_device = mic_device
                 self.connect(self.mic_src, self.mic_gain)
             if speaker_device and speaker_device != self._spk_device:
-                new_sink = audio.sink(af_rate, speaker_device, True)
+                new_sink = audio.sink(af_rate, speaker_device, False)
                 self.disconnect(self.af_gain, self.spk_sink)
                 self.spk_sink = new_sink
                 self._spk_device = speaker_device
