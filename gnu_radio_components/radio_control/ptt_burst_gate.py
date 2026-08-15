@@ -23,6 +23,10 @@ Design notes
   keeps you on the documented timed-burst code path rather than relying on
   untimed-burst behaviour, which the GNU Radio header docs and wiki describe
   inconsistently. Effectively still "ASAP" from the operator's point of view.
+  The timestamp is computed when the first burst sample is produced, not at
+  key-down, so upstream wake-up latency (a real-time audio source delivering
+  its first samples an audio period after key-down) cannot make the burst
+  late; ``time_margin`` only has to cover the host-to-device path.
 * End-of-burst is carried on a short, self-generated tail so that closing a
   burst never depends on upstream continuing to deliver samples. A stalled
   modulator cannot leave the radio keyed.
@@ -111,6 +115,7 @@ class ptt_burst_gate(gr.basic_block):
 
         self._state = _IDLE
         self._pending_sob = False
+        self._req_at = None
         self._t0 = (0, 0.0)
         self._ramp_pos = 0
         self._burst_len = 0
@@ -166,9 +171,20 @@ class ptt_burst_gate(gr.basic_block):
         return f, t - f
 
     def _open_burst(self, at_time):
-        if at_time is not None:
-            full = int(np.floor(at_time))
-            frac = float(at_time) - full
+        self._req_at = at_time
+        self._pending_sob = True
+        self._ramp_pos = 0
+        self._burst_len = 0
+
+    def _emit_sob(self):
+        # Stamp the burst start NOW — when the first sample actually exists —
+        # not at key-down. A real-time-paced modulator (e.g. mic audio) can
+        # take an audio period to deliver its first samples after key-down;
+        # a tx_time computed back then would already be stale, making every
+        # packet of the burst late at the radio.
+        if self._req_at is not None:
+            full = int(np.floor(self._req_at))
+            frac = float(self._req_at) - full
         else:
             full, frac = self._device_time()
             frac += self._margin
@@ -176,13 +192,7 @@ class ptt_burst_gate(gr.basic_block):
                 frac -= 1.0
                 full += 1
         self._t0 = (full, frac)
-        self._pending_sob = True
-        self._ramp_pos = 0
-        self._burst_len = 0
-
-    def _emit_sob(self):
         off = self.nitems_written(0)
-        full, frac = self._t0
         self.add_item_tag(0, off, pmt.intern("tx_sob"), pmt.PMT_T)
         self.add_item_tag(0, off, pmt.intern("tx_time"),
                           pmt.make_tuple(pmt.from_uint64(full),

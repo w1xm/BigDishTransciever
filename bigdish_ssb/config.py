@@ -36,7 +36,7 @@ class RadioConfig:
     ssb_low_cutoff: float = 20.0
     ssb_high_cutoff: float = 3.0e3
     max_burst_secs: float = 120.0
-    time_margin: float = 3e-3
+    time_margin: float = 15e-3
     ramp_ms: float = 2.0
     tx_drive: float = 0.7
     mic_gain: float = 1.0

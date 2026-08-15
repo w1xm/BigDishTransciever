@@ -19,7 +19,9 @@ sideband = "upper"
 ssb_low_cutoff = 20.0
 ssb_high_cutoff = 3.0e3
 max_burst_secs = 120.0   # burst-gate dead man; last resort behind sequencer + watchdog
-time_margin = 3e-3
+# must cover get_time_now() readback + host->X300 send path; 3 ms proved
+# too tight in the full app (late bursts -> "cmd time errors" storms)
+time_margin = 15e-3
 ramp_ms = 2.0
 tx_drive = 0.7
 mic_gain = 1.0
