@@ -87,7 +87,19 @@ class SequencerManager(QtCore.QObject):
     def init(self, kick_others: bool = False):
         # kick_others must never default to True (protocol.md rule); the
         # panel only passes True after an explicit operator confirmation.
-        self._run_bg("init", lambda: self._client.init(kick_others=kick_others))
+        def action():
+            self._client.init(kick_others=kick_others)
+            # Fresh control starts in SAFE; go straight to RECEIVE so the
+            # operator isn't deaf until the first PTT cycle.
+            self._client.request_rx()
+
+        self._run_bg("init", action)
+
+    def go_rx(self):
+        self._run_bg("rx", lambda: self._client.request_rx())
+
+    def go_safe(self):
+        self._run_bg("safe", lambda: self._client.safe())
 
     def release_control(self):
         self._run_bg(

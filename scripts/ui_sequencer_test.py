@@ -125,6 +125,8 @@ def main():
         check("init ok", done_flags.get("init", (False, "?"))[0],
               str(done_flags.get("init")))
         check("initialized", manager.initialized)
+        check("dish in RX right after init", manager.client.rf_path is RFPath.RX,
+              str(manager.client.rf_path))
         check("phase RX_IDLE", controller.phase is Phase.RX_IDLE,
               str(controller.phase))
 

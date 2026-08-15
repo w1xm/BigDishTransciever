@@ -47,6 +47,16 @@ class SequencerPanel(QtWidgets.QGroupBox):
         self.release_btn.clicked.connect(self._on_release)
         layout.addWidget(self.release_btn)
 
+        # manual RF path control (RX/SAFE only; TX belongs to the PTT flow)
+        path_row = QtWidgets.QHBoxLayout()
+        self.rx_btn = QtWidgets.QPushButton("Receive")
+        self.rx_btn.clicked.connect(self._on_rx)
+        self.safe_btn = QtWidgets.QPushButton("Safe")
+        self.safe_btn.clicked.connect(self._on_safe)
+        path_row.addWidget(self.rx_btn)
+        path_row.addWidget(self.safe_btn)
+        layout.addLayout(path_row)
+
         self.disconnect_btn = QtWidgets.QPushButton("Disconnect")
         self.disconnect_btn.clicked.connect(self._on_disconnect)
         layout.addWidget(self.disconnect_btn)
@@ -101,6 +111,9 @@ class SequencerPanel(QtWidgets.QGroupBox):
         for b in (self.connect_btn, self.init_btn, self.release_btn,
                   self.disconnect_btn):
             b.setEnabled(not busy)
+        initialized = (not busy and self._manager.initialized)
+        self.rx_btn.setEnabled(initialized)
+        self.safe_btn.setEnabled(initialized)
 
     # ------------------------------------------------------------------
     # actions
@@ -134,6 +147,14 @@ class SequencerPanel(QtWidgets.QGroupBox):
     def _on_disconnect(self):
         self._busy(True)
         self._manager.disconnect()
+
+    def _on_rx(self):
+        self._busy(True)
+        self._manager.go_rx()
+
+    def _on_safe(self):
+        self._busy(True)
+        self._manager.go_safe()
 
     # ------------------------------------------------------------------
     # events
