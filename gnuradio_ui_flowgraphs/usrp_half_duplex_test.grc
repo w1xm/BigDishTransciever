@@ -71,7 +71,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [928, 504.0]
+    coordinate: [1080, 268.0]
     rotation: 0
     state: enabled
 - name: rx_rf_gain
@@ -83,7 +83,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1208, 504.0]
+    coordinate: [1200, 452.0]
     rotation: 0
     state: enabled
 - name: tx_freq
@@ -95,7 +95,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1056, 360.0]
+    coordinate: [928, 228.0]
     rotation: 0
     state: enabled
 - name: tx_rf_gain
@@ -107,7 +107,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [824, 312.0]
+    coordinate: [680, 116.0]
     rotation: 0
     state: enabled
 - name: analog_sig_source_x_0
@@ -130,7 +130,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [240, 572.0]
+    coordinate: [312, 580.0]
     rotation: 0
     state: enabled
 - name: blocks_message_debug_0
