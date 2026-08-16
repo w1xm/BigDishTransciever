@@ -7,7 +7,7 @@ addr = "172.25.14.11"
 center_freq = 1296.0e6
 samp_rate = 1.25e6
 rx_gain = 20.0
-tx_gain = 0.0
+tx_gain = 2.0
 max_tx_gain = 3.0   # upper limit the UI/flowgraph will allow tx_gain to reach
 clock_source = "external"
 # FP0A forced-RX GPIO (pin0 ATR out, pin1 confirm in). Not used by the
