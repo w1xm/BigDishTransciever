@@ -13,6 +13,14 @@ from PyQt5 import QtCore, QtWidgets
 AF_DB_MIN = -20
 AF_DB_MAX = 40
 
+# SSB passband presets (low, high) in Hz. "wide" is the historical config
+# default; the digital passband is what WSJT-X and friends want.
+FILTER_PRESETS = {
+    "voice 300-2700": (300.0, 2700.0),
+    "digital 200-3000": (200.0, 3000.0),
+    "wide 20-3000": (20.0, 3000.0),
+}
+
 
 def af_db_to_gain(db: int) -> float:
     return 0.0 if db <= AF_DB_MIN else 10 ** (db / 20)
@@ -47,6 +55,32 @@ class ControlsPanel(QtWidgets.QGroupBox):
         self.sideband.currentTextChanged.connect(
             self._guarded(lambda v: controller.set_param("sideband", v)))
         form.addRow("Sideband", self.sideband)
+
+        # Passband: presets for the common cases, spin boxes for anything
+        # else. Both edges go out in one command so the flowgraph never sees
+        # a half-applied passband (low above high).
+        self.filt_preset = QtWidgets.QComboBox()
+        self.filt_preset.addItem("custom", None)
+        for name, (lo, hi) in FILTER_PRESETS.items():
+            self.filt_preset.addItem(name, (lo, hi))
+        self.filt_preset.activated.connect(self._on_filter_preset)
+        self.filt_low = QtWidgets.QSpinBox()
+        self.filt_high = QtWidgets.QSpinBox()
+        for spin, value, suffix in ((self.filt_low, controller.cfg.radio.ssb_low_cutoff,
+                                     " Hz lo"),
+                                    (self.filt_high, controller.cfg.radio.ssb_high_cutoff,
+                                     " Hz hi")):
+            spin.setRange(0, int(controller.cfg.audio.samp_rate // 2))
+            spin.setSingleStep(50)
+            spin.setSuffix(suffix)
+            spin.setValue(int(value))
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(self._guarded(lambda _: self._send_cutoffs()))
+        filt_row = QtWidgets.QHBoxLayout()
+        for w in (self.filt_preset, self.filt_low, self.filt_high):
+            filt_row.addWidget(w)
+        form.addRow("Filter", filt_row)
+        self._sync_filter_preset()
 
         self.rx_gain = self._slider(form, "RX gain", 0, 40,
                                     controller.cfg.usrp.rx_gain,
@@ -130,6 +164,29 @@ class ControlsPanel(QtWidgets.QGroupBox):
         form.addRow(label, row)
         return s
 
+    def _on_filter_preset(self, _index):
+        edges = self.filt_preset.currentData()
+        if edges is None:  # "custom" — the spin boxes stay as they are
+            return
+        self._updating = True
+        try:
+            self.filt_low.setValue(int(edges[0]))
+            self.filt_high.setValue(int(edges[1]))
+        finally:
+            self._updating = False
+        self._send_cutoffs()
+
+    def _send_cutoffs(self):
+        self._controller.set_ssb_cutoffs(self.filt_low.value(), self.filt_high.value())
+        self._sync_filter_preset()
+
+    def _sync_filter_preset(self):
+        """Show which preset the current edges are, or 'custom'."""
+        edges = (float(self.filt_low.value()), float(self.filt_high.value()))
+        name = next((n for n, e in FILTER_PRESETS.items() if e == edges), None)
+        self.filt_preset.setCurrentIndex(
+            self.filt_preset.findText(name) if name else 0)
+
     def _guarded(self, cb):
         def wrapped(v):
             if not self._updating:
@@ -167,6 +224,12 @@ class ControlsPanel(QtWidgets.QGroupBox):
             # af_gain travels the wire linear but shows in dB
             if "af_gain" in state and not self.af_gain.isSliderDown():
                 self.af_gain.setValue(af_gain_to_db(state["af_gain"]))
+            # a rejected filter change (e.g. sent while keyed) reverts here
+            for spin, key in ((self.filt_low, "ssb_low_cutoff"),
+                              (self.filt_high, "ssb_high_cutoff")):
+                if key in state and not spin.hasFocus():
+                    spin.setValue(int(state[key]))
+            self._sync_filter_preset()
             for combo, key in ((self.mic_dev, "mic_device"),
                                (self.spk_dev, "speaker_device")):
                 name = state.get(key)

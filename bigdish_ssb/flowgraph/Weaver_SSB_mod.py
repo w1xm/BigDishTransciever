@@ -64,7 +64,7 @@ class Weaver_SSB_mod(gr.hier_block2):
                 1,
                 samp_rate,
                 (ssb_filter_bw/2),
-                (min(ssb_low_cutoff, ssb_filter_bw/20)),
+                (max(100.0, min(ssb_low_cutoff, ssb_filter_bw/20))),
                 window.WIN_BLACKMAN,
                 6.76))
         self.blocks_multiply_xx_0_0 = blocks.multiply_vcc(1)
@@ -92,7 +92,7 @@ class Weaver_SSB_mod(gr.hier_block2):
 
     def set_samp_rate(self, samp_rate):
         self.samp_rate = samp_rate
-        self.low_pass_filter_0_0.set_taps(firdes.low_pass(1, self.samp_rate, (self.ssb_filter_bw/2), (min(self.ssb_low_cutoff, self.ssb_filter_bw/20)), window.WIN_BLACKMAN, 6.76))
+        self.low_pass_filter_0_0.set_taps(firdes.low_pass(1, self.samp_rate, (self.ssb_filter_bw/2), (max(100.0, min(self.ssb_low_cutoff, self.ssb_filter_bw/20))), window.WIN_BLACKMAN, 6.76))
         self.weaver_LO_1_0.set_sampling_freq(self.samp_rate)
         self.weaver_LO_2_0.set_sampling_freq(self.samp_rate)
 
@@ -118,7 +118,7 @@ class Weaver_SSB_mod(gr.hier_block2):
         self.ssb_low_cutoff = ssb_low_cutoff
         self.set_ssb_filter_bw(self.ssb_high_cutoff - self.ssb_low_cutoff)
         self.set_ssb_filter_cf((self.ssb_low_cutoff + self.ssb_high_cutoff)/2.0)
-        self.low_pass_filter_0_0.set_taps(firdes.low_pass(1, self.samp_rate, (self.ssb_filter_bw/2), (min(self.ssb_low_cutoff, self.ssb_filter_bw/20)), window.WIN_BLACKMAN, 6.76))
+        self.low_pass_filter_0_0.set_taps(firdes.low_pass(1, self.samp_rate, (self.ssb_filter_bw/2), (max(100.0, min(self.ssb_low_cutoff, self.ssb_filter_bw/20))), window.WIN_BLACKMAN, 6.76))
 
     def get_ssb_filter_cf(self):
         return self.ssb_filter_cf
@@ -133,7 +133,7 @@ class Weaver_SSB_mod(gr.hier_block2):
 
     def set_ssb_filter_bw(self, ssb_filter_bw):
         self.ssb_filter_bw = ssb_filter_bw
-        self.low_pass_filter_0_0.set_taps(firdes.low_pass(1, self.samp_rate, (self.ssb_filter_bw/2), (min(self.ssb_low_cutoff, self.ssb_filter_bw/20)), window.WIN_BLACKMAN, 6.76))
+        self.low_pass_filter_0_0.set_taps(firdes.low_pass(1, self.samp_rate, (self.ssb_filter_bw/2), (max(100.0, min(self.ssb_low_cutoff, self.ssb_filter_bw/20))), window.WIN_BLACKMAN, 6.76))
 
     def get_offset_sign(self):
         return self.offset_sign

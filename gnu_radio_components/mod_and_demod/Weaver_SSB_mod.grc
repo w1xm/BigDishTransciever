@@ -152,7 +152,7 @@ blocks:
     minoutbuf: '0'
     samp_rate: samp_rate
     type: fir_filter_ccf
-    width: min(ssb_low_cutoff, ssb_filter_bw/20)
+    width: max(100.0, min(ssb_low_cutoff, ssb_filter_bw/20))
     win: window.WIN_BLACKMAN
   states:
     bus_sink: false

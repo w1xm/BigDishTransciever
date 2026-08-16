@@ -147,6 +147,10 @@ class RadioController(QtCore.QObject):
         key = "sideband" if name == "sideband" else "value"
         self._link.send({"cmd": cmd, key: value})
 
+    def set_ssb_cutoffs(self, low: float, high: float):
+        self._link.send({"cmd": "set_ssb_cutoffs",
+                         "low": float(low), "high": float(high)})
+
     def set_audio_devices(self, mic: str | None, speaker: str | None):
         self._link.send({"cmd": "set_audio_devices", "mic": mic, "speaker": speaker})
 

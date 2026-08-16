@@ -128,6 +128,10 @@ def resampler_ratio(rf_rate: float, af_rate: int,
 # unity for the duration so a high RX listening level doesn't blast the
 # operator (or feed the mic) on every transmission.
 TX_AF_GAIN_CEILING = 1.0
+# Narrowest SSB passband the filter design stays sane at. The modulator
+# clamps its transition width to 100 Hz (see Weaver_SSB_mod.grc), so a
+# passband near that width would be all skirt and no flat top.
+MIN_SSB_BANDWIDTH = 300.0
 
 
 class SSBTransceiver(gr.top_block):
@@ -465,6 +469,35 @@ class SSBTransceiver(gr.top_block):
         self.ssb_mod.set_sideband(sideband)
         self.ssb_demod.set_sideband(sideband)
 
+    def set_ssb_cutoffs(self, low: float, high: float):
+        """Retune the SSB passband on both mod and demod, live.
+
+        The Weaver blocks recompute their FIR taps and move the Weaver LO to
+        the new passband centre, so audio pitch is unchanged — only the
+        filter skirts move. Refused while keyed: swapping taps mid-burst
+        changes the block's history (and so the TX latency) underneath a
+        burst whose start time is already stamped.
+        """
+        low, high = float(low), float(high)
+        nyquist = self.cfg.audio.samp_rate / 2
+        if not 0 <= low < high <= nyquist:
+            raise ValueError(
+                f"SSB cutoffs must satisfy 0 <= low < high <= {nyquist:g} Hz "
+                f"(got {low:g}, {high:g})")
+        if high - low < MIN_SSB_BANDWIDTH:
+            raise ValueError(
+                f"SSB passband {high - low:g} Hz narrower than the "
+                f"{MIN_SSB_BANDWIDTH:g} Hz minimum")
+        if self._ptt:
+            raise RuntimeError("refusing to change the SSB filter while keyed")
+
+        self.cfg.radio.ssb_low_cutoff = low
+        self.cfg.radio.ssb_high_cutoff = high
+        for block in (self.ssb_mod, self.ssb_demod):
+            block.set_ssb_high_cutoff(high)
+            block.set_ssb_low_cutoff(low)
+        log.info("SSB passband now %g-%g Hz", low, high)
+
     def set_rx_gain(self, gain: float):
         self.cfg.usrp.rx_gain = float(gain)
         if not self.sim:
@@ -538,6 +571,8 @@ class SSBTransceiver(gr.top_block):
             "rx_gain": self.cfg.usrp.rx_gain,
             "tx_gain": self.cfg.usrp.tx_gain,
             "sideband": self._sideband,
+            "ssb_low_cutoff": self.cfg.radio.ssb_low_cutoff,
+            "ssb_high_cutoff": self.cfg.radio.ssb_high_cutoff,
             "af_gain": self.cfg.radio.af_gain,
             "mic_gain": self.cfg.radio.mic_gain,
             "tx_drive": self.cfg.radio.tx_drive,
