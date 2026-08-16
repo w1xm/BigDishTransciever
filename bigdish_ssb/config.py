@@ -58,11 +58,11 @@ class AudioConfig:
     # virtual sink/source pair.
     mic_device: str = ""
     speaker_device: str = ""
-    # Create the bigdish_tx/bigdish_rx null sinks at startup so WSJT-X has
-    # stable endpoints to connect to (see bigdish_ssb/virtual_audio.py).
-    # RX audio then flows through bigdish_rx and is looped on to
-    # speaker_device, so voice operation is unaffected.
-    virtual_devices: bool = True
+    # Opt-in: create the bigdish_tx/bigdish_rx null sinks at startup so
+    # WSJT-X has stable endpoints (see bigdish_ssb/virtual_audio.py). OFF by
+    # default because it reroutes RX audio through bigdish_rx and back out
+    # via a loopback — worth it for digital modes, needless risk for voice.
+    virtual_devices: bool = False
 
 
 @dataclasses.dataclass

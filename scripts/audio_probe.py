@@ -52,6 +52,16 @@ def nodes(kind):
 
 def probe(node, kind, rate):
     print(f"\n=== opening {kind} on node '{node}' ===")
+    available = nodes("sources" if kind == "capture" else "sinks")
+    if node not in available:
+        print(f"  node '{node}' does not exist as a {kind} target right now.")
+        print("  The bigdish_* sinks only exist while the flowgraph runs with")
+        print("  [audio] virtual_devices = true — start the stack first, or")
+        print("  run 'scripts/wsjtx_audio.sh setup' to make one by hand.")
+        print(f"  {kind} targets that do exist:")
+        for name in available:
+            print(f"    {name}")
+        return False
     if kind == "capture":
         def factory(dev):
             return audio.source(rate, dev, True)

@@ -123,11 +123,18 @@ def _open_node(factory, node: str, kind: str, log=None):
         f"(tried {', '.join(p for p, _ in _NODE_STRATEGIES)})") from last_exc
 
 
-def _open(factory, device: str, kind: str, log=None):
-    """Open one device, honouring the "pulse:<node>" form."""
+def open_device(factory, device: str, kind: str, log=None):
+    """Open exactly this device, honouring the "pulse:<node>" form.
+
+    No fallback: used for an explicit operator choice, where quietly opening
+    something else would be worse than an error.
+    """
     if device.startswith("pulse:"):
         return _open_node(factory, device.split(":", 1)[1], kind, log)
     return factory(device)
+
+
+_open = open_device
 
 
 def open_with_fallback(factory, configured: str, kind: str, log=None):

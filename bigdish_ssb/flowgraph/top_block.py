@@ -616,21 +616,61 @@ class SSBTransceiver(gr.top_block):
         if self._ptt:
             raise RuntimeError("refusing to change audio devices while keyed")
         af_rate = self.cfg.audio.samp_rate
+        # what to put back if the new devices only fail once the graph runs
+        previous = (self.mic_src, self._mic_device, self.spk_sink, self._spk_device)
         self.lock()
         try:
             if mic_device and mic_device != self._mic_device:
-                new_src = audio.source(af_rate, mic_device, True)
+                # through audio_devices, so "pulse:<node>" names from the UI
+                # dropdown work here exactly as they do at startup
+                new_src = audio_devices.open_device(
+                    lambda dev: audio.source(af_rate, dev, True),
+                    mic_device, "capture", log)
                 self.disconnect(self.mic_src, self.mic_gain)
                 self.mic_src = new_src
                 self._mic_device = mic_device
                 self.cfg.audio.mic_device = mic_device
                 self.connect(self.mic_src, self.mic_gain)
             if speaker_device and speaker_device != self._spk_device:
-                new_sink = _make_nonblocking_sink(af_rate, speaker_device)
+                new_sink = audio_devices.open_device(
+                    lambda dev: _make_nonblocking_sink(af_rate, dev),
+                    speaker_device, "playback", log)
                 self.disconnect(self.af_gain, self.spk_sink)
                 self.spk_sink = new_sink
                 self._spk_device = speaker_device
                 self.cfg.audio.speaker_device = speaker_device
+                self.connect(self.af_gain, self.spk_sink)
+        except Exception:
+            self.unlock()
+            raise
+        try:
+            self.unlock()
+        except Exception as exc:
+            # An ALSA device can construct happily and only fail when the
+            # graph restarts ("check topology failed"). Put the working
+            # devices back rather than leaving the radio deaf and mute.
+            log.error("audio device change failed on restart (%s); reverting "
+                      "to mic '%s', speaker '%s'", exc, previous[1], previous[3])
+            self._revert_audio_devices(previous)
+            raise RuntimeError(
+                f"could not switch audio devices ({exc}); kept "
+                f"mic '{previous[1]}', speaker '{previous[3]}'") from exc
+
+    def _revert_audio_devices(self, previous):
+        mic_src, mic_device, spk_sink, spk_device = previous
+        self.lock()
+        try:
+            if self.mic_src is not mic_src:
+                self.disconnect(self.mic_src, self.mic_gain)
+                self.mic_src = mic_src
+                self._mic_device = mic_device
+                self.cfg.audio.mic_device = mic_device
+                self.connect(self.mic_src, self.mic_gain)
+            if self.spk_sink is not spk_sink:
+                self.disconnect(self.af_gain, self.spk_sink)
+                self.spk_sink = spk_sink
+                self._spk_device = spk_device
+                self.cfg.audio.speaker_device = spk_device
                 self.connect(self.af_gain, self.spk_sink)
         finally:
             self.unlock()
