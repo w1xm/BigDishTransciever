@@ -63,71 +63,29 @@ def list_playback_devices() -> list[str]:
     return _list_pcms("aplay") + _list_pulse_nodes("sinks")
 
 
-# How to reach one specific pipewire/pulse node through ALSA, in the order
-# we try them. Which of these exists differs per host — a machine may have
-# the pulse plugin, the pipewire plugin, or both — and asking for a PCM that
-# is not installed raises, so we try each rather than assuming.
-_NODE_STRATEGIES = (
-    ("pulse", {"capture": "PULSE_SOURCE", "playback": "PULSE_SINK"}),
-    ("pipewire", {"capture": "PIPEWIRE_NODE", "playback": "PIPEWIRE_NODE"}),
-    ("default", {"capture": "PULSE_SOURCE", "playback": "PULSE_SINK"}),
-)
+def _open(factory, device: str):
+    """Open one device, honouring the "pulse:<node>" form.
 
-
-def node_exists(node: str, kind: str) -> bool:
-    """Is `node` a real source/sink? Unknown (no pactl) counts as yes."""
-    known = _list_pulse_nodes("sources" if kind == "capture" else "sinks")
-    return not known or f"pulse:{node}" in known
-
-
-def _open_node(factory, node: str, kind: str, log=None):
-    """Open ALSA on one named pipewire/pulse node.
-
-    The plugins read their target from the environment when the PCM is
-    opened, and GNU Radio's audio blocks open inside their constructor, so
-    setting the variable around the call pins this one block without
-    disturbing anything else in the process.
-
-    The node is checked against the server's list first: naming one that
-    does not exist for this direction (a typo, or a sink where a source was
-    wanted) still *constructs* a working-looking block, and only blows up as
-    "check topology failed" when the graph starts — far too late to fall
-    back, and fatal to the whole flowgraph.
+    The ALSA pulse plugin reads PULSE_SOURCE/PULSE_SINK when the PCM is
+    opened, and GNU Radio's audio blocks open in their constructor, so
+    setting the variable around the call is enough to pin one block to one
+    node without disturbing anything else in the process.
     """
-    if not node_exists(node, kind):
-        raise RuntimeError(
-            f"no {kind} node named '{node}' "
-            f"(capture wants a source, e.g. '<sink>.monitor'; "
-            f"playback wants a sink)")
+    if not device.startswith("pulse:"):
+        return factory(device)
 
-    last_exc = None
-    for pcm, variables in _NODE_STRATEGIES:
-        var = variables[kind]
-        previous = os.environ.get(var)
-        os.environ[var] = node
-        try:
-            block = factory(pcm)
-            if log:
-                log.info("%s node '%s' opened via ALSA '%s' (%s)",
-                         kind, node, pcm, var)
-            return block
-        except RuntimeError as exc:
-            last_exc = exc
-        finally:
-            if previous is None:
-                os.environ.pop(var, None)
-            else:
-                os.environ[var] = previous
-    raise RuntimeError(
-        f"could not open {kind} node '{node}' through any ALSA plugin "
-        f"(tried {', '.join(p for p, _ in _NODE_STRATEGIES)})") from last_exc
-
-
-def _open(factory, device: str, kind: str, log=None):
-    """Open one device, honouring the "pulse:<node>" form."""
-    if device.startswith("pulse:"):
-        return _open_node(factory, device.split(":", 1)[1], kind, log)
-    return factory(device)
+    node = device.split(":", 1)[1]
+    # a monitor is a source; anything else being opened for capture is too
+    var = "PULSE_SOURCE" if node.endswith(".monitor") else "PULSE_SINK"
+    previous = os.environ.get(var)
+    os.environ[var] = node
+    try:
+        return factory("pulse")
+    finally:
+        if previous is None:
+            os.environ.pop(var, None)
+        else:
+            os.environ[var] = previous
 
 
 def open_with_fallback(factory, configured: str, kind: str, log=None):
@@ -140,13 +98,10 @@ def open_with_fallback(factory, configured: str, kind: str, log=None):
     last_exc = None
     for dev in candidates:
         try:
-            blk = _open(factory, dev, kind, log)
+            blk = _open(factory, dev)
             if log and dev != configured:
-                # falling back off a named node means audio is routed
-                # somewhere other than asked for — say so loudly
-                level = log.error if str(configured).startswith("pulse:") else log.warning
-                level("%s device '%s' unavailable, using '%s'",
-                      kind, configured or "(default)", dev)
+                log.warning("%s device '%s' unavailable, using '%s'",
+                            kind, configured or "(default)", dev)
             return blk, dev
         except RuntimeError as exc:
             last_exc = exc

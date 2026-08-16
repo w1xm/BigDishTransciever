@@ -47,7 +47,6 @@ def main():
     publisher.start()
     control.start()
     tb.start()
-    tb.verify_audio_routing()
     log.info("flowgraph running; control=%s status=%s fft=%s",
              cfg.zmq.control, cfg.zmq.status, cfg.zmq.fft)
 

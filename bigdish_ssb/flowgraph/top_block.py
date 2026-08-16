@@ -47,7 +47,7 @@ from bigdish_ssb.config import Config
 from bigdish_ssb.flowgraph.Weaver_SSB_demod import Weaver_SSB_demod
 from bigdish_ssb.flowgraph.Weaver_SSB_mod import Weaver_SSB_mod
 from bigdish_ssb.flowgraph.msg_tap import msg_tap
-from bigdish_ssb.virtual_audio import VirtualAudio, ensure_routed
+from bigdish_ssb.virtual_audio import VirtualAudio
 
 # The audio <-> RF resampling ratio is derived from the configured rates at
 # startup (48 kHz <-> 1.25 Msps, the pair proven in
@@ -495,18 +495,6 @@ class SSBTransceiver(gr.top_block):
         self._sideband = sideband
         self.ssb_mod.set_sideband(sideband)
         self.ssb_demod.set_sideband(sideband)
-
-    def verify_audio_routing(self):
-        """Confirm the audio blocks landed on the nodes they were told to.
-
-        Called once the graph is running: the ALSA plugins report success
-        even when they silently fall back to the default device, so the only
-        way to know a "pulse:<node>" device took effect is to look.
-        """
-        for device, kind in ((self._mic_device, "capture"),
-                             (self._spk_device, "playback")):
-            if str(device).startswith("pulse:"):
-                ensure_routed(device.split(":", 1)[1], kind)
 
     def _connect_tx_processing(self):
         if self._tx_processing == "speech":
