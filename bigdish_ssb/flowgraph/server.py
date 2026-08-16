@@ -35,17 +35,18 @@ class StatusPublisher(threading.Thread):
         self._sock.bind(endpoint)
         self._tb = tb
         self._queue: queue.Queue = queue.Queue()
-        self._stop = threading.Event()
+        # NB: not _stop — that shadows Thread._stop(), which join() calls
+        self._stopping = threading.Event()
 
     def publish(self, topic: str, payload: dict):
         self._queue.put((topic, payload))
 
     def stop(self):
-        self._stop.set()
+        self._stopping.set()
 
     def run(self):
         next_status = time.monotonic()
-        while not self._stop.is_set():
+        while not self._stopping.is_set():
             timeout = max(0.0, next_status - time.monotonic())
             try:
                 topic, payload = self._queue.get(timeout=min(timeout, 0.2))
@@ -75,17 +76,18 @@ class ControlServer(threading.Thread):
         self._sock.bind(endpoint)
         self._tb = tb
         self._pub = publisher
-        self._stop = threading.Event()
+        # NB: not _stop — that shadows Thread._stop(), which join() calls
+        self._stopping = threading.Event()
         self._last_ptt_cmd = 0.0
 
     def stop(self):
-        self._stop.set()
+        self._stopping.set()
 
     def run(self):
         poller = zmq.Poller()
         poller.register(self._sock, zmq.POLLIN)
         try:
-            while not self._stop.is_set():
+            while not self._stopping.is_set():
                 if dict(poller.poll(POLL_MS)).get(self._sock):
                     raw = self._sock.recv()
                     self._sock.send(json.dumps(self._dispatch(raw)).encode())

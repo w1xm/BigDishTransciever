@@ -26,7 +26,9 @@ MODES = {
 # default; the digital passband is what WSJT-X and friends want.
 FILTER_PRESETS = {
     "voice 300-2700": (300.0, 2700.0),
-    "digital 200-3000": (200.0, 3000.0),
+    # WSJT-X only searches for signals out to 5 kHz of audio, so the digital
+    # passband reaches exactly that far — anything narrower hides decodes.
+    "digital 200-5000": (200.0, 5000.0),
     "wide 20-3000": (20.0, 3000.0),
 }
 
