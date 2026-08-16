@@ -192,14 +192,14 @@ class SSBTransceiver(gr.top_block):
 
         self.usrp_sink = uhd.usrp_sink(dev_args, stream_args, "")
         self.usrp_sink.set_samp_rate(rf_rate)
-        self.usrp_sink.set_center_freq(self._center_freq, 0)
+        self.usrp_sink.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
         self.usrp_sink.set_antenna("TX/RX", 0)
         self.usrp_sink.set_bandwidth(rf_rate, 0)
         self.usrp_sink.set_gain(self.cfg.usrp.tx_gain, 0)
 
         self.usrp_source = uhd.usrp_source(dev_args, stream_args)
         self.usrp_source.set_samp_rate(rf_rate)
-        self.usrp_source.set_center_freq(self._center_freq, 0)
+        self.usrp_source.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
         self.usrp_source.set_antenna("TX/RX", 0)
         self.usrp_source.set_gain(self.cfg.usrp.rx_gain, 0)
 
@@ -316,8 +316,9 @@ class SSBTransceiver(gr.top_block):
                     f"(center fixed at {self._center_freq/1e6:.4f} MHz)")
             self._center_freq = round(hz / 100e3) * 100e3
             offset = hz - self._center_freq
-            self.usrp_sink.set_center_freq(self._center_freq, 0)
-            self.usrp_source.set_center_freq(self._center_freq, 0)
+            #offset tune the USRP to remove DC spike from the passband
+            self.usrp_sink.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
+            self.usrp_source.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
         self._offset = offset
         self.rx_lo.set_frequency(-offset)
         self.tx_lo.set_frequency(offset)
