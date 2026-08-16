@@ -23,6 +23,7 @@ never stop the radio coming up.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 
 log = logging.getLogger("bigdish.flowgraph")
@@ -56,6 +57,64 @@ def _sink_exists(name: str) -> bool:
     if listing is None:
         return False
     return any(line.split("\t")[1:2] == [name] for line in listing.splitlines())
+
+
+def _node_names(kind: str) -> dict[str, str]:
+    """id -> name for "sources" or "sinks"."""
+    listing = _pactl("list", "short", kind) or ""
+    out = {}
+    for line in listing.splitlines():
+        fields = line.split("\t")
+        if len(fields) > 1:
+            out[fields[0]] = fields[1]
+    return out
+
+
+def _own_stream(kind: str) -> tuple[str, str] | None:
+    """(stream id, node name) for this process's capture/playback stream."""
+    is_capture = kind == "capture"
+    listing = _pactl("list", "source-outputs" if is_capture else "sink-inputs")
+    if listing is None:
+        return None
+    names = _node_names("sources" if is_capture else "sinks")
+    pid = str(os.getpid())
+    stream = target = None
+    for line in listing.splitlines():
+        line = line.strip()
+        if line.startswith(("Source Output #", "Sink Input #")):
+            stream, target = line.split("#")[1], None
+        elif line.startswith(("Source:", "Sink:")):
+            target = line.split(":", 1)[1].strip()
+        elif line.startswith("application.process.id = ") and stream:
+            if line.split('"')[1] == pid:
+                return stream, names.get(target, "")
+    return None
+
+
+def ensure_routed(node: str, kind: str) -> bool:
+    """Check our own stream really landed on `node`, and move it if not.
+
+    Needed because the ALSA pulse plugin does not fail when PULSE_SOURCE
+    names a node that does not exist — it quietly opens the default device
+    instead, which looks like working audio going to the wrong place.
+    """
+    found = _own_stream(kind)
+    if found is None:
+        log.warning("could not find our own %s stream to verify routing", kind)
+        return False
+    stream, actual = found
+    if actual == node:
+        log.info("%s stream is on '%s' as requested", kind, node)
+        return True
+
+    log.warning("%s stream landed on '%s', not '%s' — moving it",
+                kind, actual or "?", node)
+    command = "move-source-output" if kind == "capture" else "move-sink-input"
+    if _pactl(command, stream, node) is None:
+        log.error("could not move %s stream onto '%s'; audio is routed to "
+                  "'%s' instead", kind, node, actual or "?")
+        return False
+    return True
 
 
 class VirtualAudio:
