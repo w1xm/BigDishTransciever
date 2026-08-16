@@ -5,6 +5,9 @@
 [usrp]
 addr = "172.25.14.11"
 center_freq = 1296.0e6
+# must be the 200 MHz master clock over an integer, and must reduce against
+# [audio] samp_rate to a small resampler ratio (1.25e6/48e3 -> 625/24). Bad
+# values are rejected at startup with a list of usable nearby rates.
 samp_rate = 1.25e6
 rx_gain = 20.0
 tx_gain = 2.0

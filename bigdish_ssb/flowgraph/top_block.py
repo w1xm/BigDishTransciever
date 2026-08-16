@@ -1,11 +1,16 @@
 """Headless SSB transceiver top block.
 
 TX:  mic (pipewire) -> mic gain -> AGC -> limiter -> Weaver SSB mod (48k)
-     -> 625/24 resampler (1.25 Msps) -> +offset mixer -> tx drive
+     -> rational resampler (audio -> RF rate) -> +offset mixer -> tx drive
      -> ptt_burst_gate -> USRP sink (tagged bursts drive the X300 ATR)
 
-RX:  USRP source -> -offset mixer -> 24/625 resampler -> Weaver SSB demod
-     -> AF gain -> speaker (pipewire)
+RX:  USRP source -> -offset mixer -> rational resampler (RF -> audio rate)
+     -> Weaver SSB demod -> AF gain -> speaker (pipewire)
+
+The resampler ratio is derived at startup from [usrp] samp_rate and [audio]
+samp_rate (625/24 for the default 1.25 Msps / 48 kHz pair). Rates the radio
+cannot produce, or that would need an unreasonably large polyphase filter,
+are rejected with usable alternatives — see resampler_ratio().
 
 FFT: USRP source -> 2048-pt log-magnitude frames -> zeromq pub (raw float32)
 
@@ -23,6 +28,7 @@ import pathlib
 import sys
 import threading
 import time
+from fractions import Fraction
 
 log = logging.getLogger("bigdish.flowgraph")
 
@@ -42,9 +48,80 @@ from bigdish_ssb.flowgraph.Weaver_SSB_demod import Weaver_SSB_demod
 from bigdish_ssb.flowgraph.Weaver_SSB_mod import Weaver_SSB_mod
 from bigdish_ssb.flowgraph.msg_tap import msg_tap
 
-# 48 kHz <-> 1.25 Msps, the ratio proven in 1296_forced_rx_with_48KHz_audio.grc
-RESAMP_INTERP = 625
-RESAMP_DECIM = 24
+# The audio <-> RF resampling ratio is derived from the configured rates at
+# startup (48 kHz <-> 1.25 Msps, the pair proven in
+# 1296_forced_rx_with_48KHz_audio.grc, gives the historical 625/24).
+#
+# rational_resampler builds an `interp`-branch polyphase filter, so the
+# numerator is a direct cost: 625 is cheap, but a rate whose ratio to the
+# audio rate doesn't reduce (1.111 Msps / 48 kHz -> 1111000/48000) yields a
+# five-digit numerator and a graph that never finishes building.
+MAX_RESAMP_INTERP = 4096
+# X300 with the stock clock: every RF rate it can produce is this over an
+# integer. Used to validate config and suggest alternatives; with hardware
+# present the device's own master clock and rate readback are authoritative.
+X300_MASTER_CLOCK = 200e6
+MAX_USRP_HALFBAND = 1024  # largest DDC/DUC ratio the X300 offers
+# LO offset as a fraction of the sample rate: pushes the LO (and with it the
+# DC spike and TX LO leakage) outside the passband. Scales with samp_rate,
+# so it stays clear of the band whatever rate is configured.
+LO_OFFSET_FRACTION = 0.6
+
+
+def _ratio_or_none(rf_rate: float, af_rate: int):
+    """(interp, decim) for af_rate -> rf_rate, or None if unusable."""
+    if abs(rf_rate - round(rf_rate)) > 1e-3:
+        return None
+    ratio = Fraction(int(round(rf_rate)), int(af_rate))
+    if ratio.numerator > MAX_RESAMP_INTERP:
+        return None
+    return ratio.numerator, ratio.denominator
+
+
+def usable_samp_rates(af_rate: int, master_clock: float = X300_MASTER_CLOCK):
+    """RF rates the radio can produce that also resample sanely to audio."""
+    rates = []
+    for n in range(1, MAX_USRP_HALFBAND + 1):
+        rate = master_clock / n
+        if rate == int(rate) and _ratio_or_none(rate, af_rate):
+            rates.append(rate)
+    return rates
+
+
+def _suggest(target: float, af_rate: int, master_clock: float, count: int = 4) -> str:
+    rates = sorted(usable_samp_rates(af_rate, master_clock),
+                   key=lambda r: abs(r - target))[:count]
+    return ", ".join(f"{r / 1e6:g} Msps" for r in sorted(rates)) or "(none)"
+
+
+def resampler_ratio(rf_rate: float, af_rate: int,
+                    master_clock: float = X300_MASTER_CLOCK) -> tuple[int, int]:
+    """Validate an RF rate against radio + resampler limits, return the ratio.
+
+    Returns (interp, decim) for the TX direction (audio -> RF); the RX
+    resampler uses the same pair swapped. Raises ValueError with concrete
+    alternatives rather than letting a bad rate become a graph that hangs
+    while building or, worse, runs at the wrong pitch.
+    """
+    hint = f"usable nearby rates: {_suggest(rf_rate, af_rate, master_clock)}"
+
+    if abs(rf_rate - round(rf_rate)) > 1e-3:
+        raise ValueError(f"samp_rate {rf_rate!r} must be a whole number of Hz; {hint}")
+
+    n = master_clock / rf_rate
+    if abs(n - round(n)) > 1e-9 or not 1 <= round(n) <= MAX_USRP_HALFBAND:
+        raise ValueError(
+            f"samp_rate {rf_rate / 1e6:g} Msps is not the {master_clock / 1e6:g} MHz "
+            f"master clock over an integer 1..{MAX_USRP_HALFBAND}, so the radio "
+            f"cannot produce it; {hint}")
+
+    ratio = _ratio_or_none(rf_rate, af_rate)
+    if ratio is None:
+        needed = Fraction(int(round(rf_rate)), int(af_rate)).numerator
+        raise ValueError(
+            f"samp_rate {rf_rate / 1e6:g} Msps against {af_rate} Hz audio needs a "
+            f"{needed}-branch polyphase resampler (limit {MAX_RESAMP_INTERP}); {hint}")
+    return ratio
 
 # While keyed the speaker carries our own signal looped back through the
 # radio, which is far stronger than anything on the band. Cap AF gain at
@@ -66,10 +143,15 @@ class SSBTransceiver(gr.top_block):
         # the sink so the limit holds no matter how the app was started
         cfg.usrp.tx_gain = min(float(cfg.usrp.tx_gain), float(cfg.usrp.max_tx_gain))
 
-        rf_rate = cfg.usrp.samp_rate
-        af_rate = cfg.audio.samp_rate
-        assert af_rate * RESAMP_INTERP == rf_rate * RESAMP_DECIM, \
-            "audio/RF rates no longer match the fixed 625/24 resampler ratio"
+        # Resolve the RF rate before anything downstream is sized by it: with
+        # hardware present the radio gets the final word, and the resampler
+        # ratio follows from whatever rate it actually agreed to.
+        af_rate = int(cfg.audio.samp_rate)
+        rf_rate = self._resolve_samp_rate(float(cfg.usrp.samp_rate), af_rate)
+        cfg.usrp.samp_rate = rf_rate
+        interp, decim = resampler_ratio(rf_rate, af_rate, self._master_clock)
+        log.info("%.6f Msps RF <-> %d Hz audio: resampler %d/%d",
+                 rf_rate / 1e6, af_rate, interp, decim)
 
         self._center_freq = cfg.usrp.center_freq
         self._offset = 0.0
@@ -90,7 +172,7 @@ class SSBTransceiver(gr.top_block):
             ssb_low_cutoff=cfg.radio.ssb_low_cutoff,
         )
         self.tx_resamp = grfilter.rational_resampler_ccc(
-            interpolation=RESAMP_INTERP, decimation=RESAMP_DECIM)
+            interpolation=interp, decimation=decim)
         self.tx_lo = analog.sig_source_c(rf_rate, analog.GR_COS_WAVE, self._offset, 1, 0)
         self.tx_mixer = blocks.multiply_vcc(1)
         self.tx_drive = blocks.multiply_const_cc(cfg.radio.tx_drive)
@@ -112,7 +194,7 @@ class SSBTransceiver(gr.top_block):
         self.rx_lo = analog.sig_source_c(rf_rate, analog.GR_COS_WAVE, -self._offset, 1, 0)
         self.rx_mixer = blocks.multiply_vcc(1)
         self.rx_resamp = grfilter.rational_resampler_ccc(
-            interpolation=RESAMP_DECIM, decimation=RESAMP_INTERP)
+            interpolation=decim, decimation=interp)
         self.ssb_demod = Weaver_SSB_demod(
             samp_rate=af_rate,
             sideband=cfg.radio.sideband,
@@ -184,22 +266,75 @@ class SSBTransceiver(gr.top_block):
     # RF endpoint construction
     # ------------------------------------------------------------------
 
-    def _build_usrp_rf(self, rf_rate):
+    def _resolve_samp_rate(self, requested: float, af_rate: int) -> float:
+        """Settle the RF rate before anything is sized by it.
+
+        Sets self._master_clock on the way (the radio's own clock when there
+        is one, the X300 default in sim) so the validation and its suggested
+        alternatives describe the hardware actually in use. With hardware
+        present the rate is applied and read back: a rate UHD would coerce is
+        an error, not something to run at silently — the resamplers built
+        from it would put the audio off-pitch by the coercion ratio.
+        """
+        self._master_clock = X300_MASTER_CLOCK
+        if self.sim:
+            resampler_ratio(requested, af_rate, self._master_clock)
+            return requested
+
+        self._open_usrp()
+        try:
+            self._master_clock = float(self.usrp_source.get_clock_rate(0))
+        except Exception as exc:  # older gr-uhd, or a device that won't say
+            log.warning("master clock readback failed (%s); assuming %g MHz",
+                        exc, self._master_clock / 1e6)
+        resampler_ratio(requested, af_rate, self._master_clock)
+
+        for dev in (self.usrp_sink, self.usrp_source):
+            dev.set_samp_rate(requested)
+        actual_tx = float(self.usrp_sink.get_samp_rate())
+        actual_rx = float(self.usrp_source.get_samp_rate())
+        if abs(actual_tx - actual_rx) > 1.0:
+            raise ValueError(
+                f"radio settled on different TX/RX rates ({actual_tx / 1e6:g} / "
+                f"{actual_rx / 1e6:g} Msps); the graph needs one rate for both")
+        if abs(actual_rx - requested) > 1.0:
+            raise ValueError(
+                f"radio coerced samp_rate {requested / 1e6:g} Msps to "
+                f"{actual_rx / 1e6:g} Msps; usable nearby rates: "
+                f"{_suggest(requested, af_rate, self._master_clock)}")
+        return actual_rx
+
+    def _open_usrp(self):
+        """Create the USRP endpoints only — wiring happens in _build_usrp_rf.
+
+        Split out so the rate can be negotiated with the radio before the
+        resamplers (and everything else sized by rf_rate) are built.
+        """
         from gnuradio import uhd
 
         dev_args = f"addr={self.cfg.usrp.addr}"
         stream_args = uhd.stream_args(cpu_format="fc32", args="", channels=[0])
-
         self.usrp_sink = uhd.usrp_sink(dev_args, stream_args, "")
-        self.usrp_sink.set_samp_rate(rf_rate)
-        self.usrp_sink.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
+        self.usrp_source = uhd.usrp_source(dev_args, stream_args)
+
+    def _tune_request(self, hz: float):
+        """Offset-tuned request: LO pushed clear of the passband.
+
+        Keeps the DC spike (and TX LO leakage) out of the band we listen to.
+        UHD compensates in the DDC/DUC, so the reported centre frequency —
+        and every offset computed against self._center_freq — is unchanged.
+        """
+        from gnuradio import uhd
+
+        return uhd.tune_request(hz, self.cfg.usrp.samp_rate * LO_OFFSET_FRACTION)
+
+    def _build_usrp_rf(self, rf_rate):
+        self.usrp_sink.set_center_freq(self._tune_request(self._center_freq), 0)
         self.usrp_sink.set_antenna("TX/RX", 0)
         self.usrp_sink.set_bandwidth(rf_rate, 0)
         self.usrp_sink.set_gain(self.cfg.usrp.tx_gain, 0)
 
-        self.usrp_source = uhd.usrp_source(dev_args, stream_args)
-        self.usrp_source.set_samp_rate(rf_rate)
-        self.usrp_source.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
+        self.usrp_source.set_center_freq(self._tune_request(self._center_freq), 0)
         self.usrp_source.set_antenna("TX/RX", 0)
         self.usrp_source.set_gain(self.cfg.usrp.rx_gain, 0)
 
@@ -316,9 +451,9 @@ class SSBTransceiver(gr.top_block):
                     f"(center fixed at {self._center_freq/1e6:.4f} MHz)")
             self._center_freq = round(hz / 100e3) * 100e3
             offset = hz - self._center_freq
-            #offset tune the USRP to remove DC spike from the passband
-            self.usrp_sink.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
-            self.usrp_source.set_center_freq(uhd.tune_request(self._center_freq,rf_rate*0.6), 0)
+            # offset tune the USRP to remove DC spike from the passband
+            self.usrp_sink.set_center_freq(self._tune_request(self._center_freq), 0)
+            self.usrp_source.set_center_freq(self._tune_request(self._center_freq), 0)
         self._offset = offset
         self.rx_lo.set_frequency(-offset)
         self.tx_lo.set_frequency(offset)
