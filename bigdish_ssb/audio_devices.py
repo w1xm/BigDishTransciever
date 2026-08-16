@@ -8,6 +8,7 @@ ZMQ `list_audio` command.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 
@@ -34,12 +35,57 @@ def _list_pcms(tool: str) -> list[str]:
     return names
 
 
+def _list_pulse_nodes(kind: str) -> list[str]:
+    """pipewire/pulse nodes as "pulse:<name>" pseudo-devices.
+
+    An ALSA "pulse" PCM always lands on the *default* node, so naming a
+    specific one (the WSJT-X sinks, say) needs the env-var route in
+    `open_with_fallback`. These entries make those nodes selectable.
+    """
+    try:
+        out = subprocess.run(["pactl", "list", "short", kind],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    names = []
+    for line in out.splitlines():
+        fields = line.split("\t")
+        if len(fields) > 1 and fields[1]:
+            names.append(f"pulse:{fields[1]}")
+    return names
+
+
 def list_capture_devices() -> list[str]:
-    return _list_pcms("arecord")
+    return _list_pcms("arecord") + _list_pulse_nodes("sources")
 
 
 def list_playback_devices() -> list[str]:
-    return _list_pcms("aplay")
+    return _list_pcms("aplay") + _list_pulse_nodes("sinks")
+
+
+def _open(factory, device: str):
+    """Open one device, honouring the "pulse:<node>" form.
+
+    The ALSA pulse plugin reads PULSE_SOURCE/PULSE_SINK when the PCM is
+    opened, and GNU Radio's audio blocks open in their constructor, so
+    setting the variable around the call is enough to pin one block to one
+    node without disturbing anything else in the process.
+    """
+    if not device.startswith("pulse:"):
+        return factory(device)
+
+    node = device.split(":", 1)[1]
+    # a monitor is a source; anything else being opened for capture is too
+    var = "PULSE_SOURCE" if node.endswith(".monitor") else "PULSE_SINK"
+    previous = os.environ.get(var)
+    os.environ[var] = node
+    try:
+        return factory("pulse")
+    finally:
+        if previous is None:
+            os.environ.pop(var, None)
+        else:
+            os.environ[var] = previous
 
 
 def open_with_fallback(factory, configured: str, kind: str, log=None):
@@ -52,7 +98,7 @@ def open_with_fallback(factory, configured: str, kind: str, log=None):
     last_exc = None
     for dev in candidates:
         try:
-            blk = factory(dev)
+            blk = _open(factory, dev)
             if log and dev != configured:
                 log.warning("%s device '%s' unavailable, using '%s'",
                             kind, configured or "(default)", dev)

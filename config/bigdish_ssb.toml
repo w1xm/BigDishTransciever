@@ -36,6 +36,7 @@ af_gain = 1.0
 samp_rate = 48000
 mic_device = ""       # pipewire name; "" = default. For WSJT-X point at a virtual source.
 speaker_device = ""   # pipewire name; "" = default. For WSJT-X point at a virtual sink.
+virtual_devices = true   # create bigdish_tx/bigdish_rx sinks for WSJT-X at startup
 
 [zmq]
 control = "tcp://127.0.0.1:5601"   # REQ/REP JSON commands

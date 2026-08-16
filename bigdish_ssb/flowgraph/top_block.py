@@ -47,6 +47,7 @@ from bigdish_ssb.config import Config
 from bigdish_ssb.flowgraph.Weaver_SSB_demod import Weaver_SSB_demod
 from bigdish_ssb.flowgraph.Weaver_SSB_mod import Weaver_SSB_mod
 from bigdish_ssb.flowgraph.msg_tap import msg_tap
+from bigdish_ssb.virtual_audio import VirtualAudio
 
 # The audio <-> RF resampling ratio is derived from the configured rates at
 # startup (48 kHz <-> 1.25 Msps, the pair proven in
@@ -169,6 +170,12 @@ class SSBTransceiver(gr.top_block):
         self._offset = 0.0
         self._sideband = cfg.radio.sideband
 
+        # Endpoints for digital-mode software, up before any audio block is
+        # opened so the RX chain can be pointed straight at them.
+        self.virtual_audio = VirtualAudio()
+        if cfg.audio.virtual_devices:
+            self.virtual_audio.start(monitor_device=cfg.audio.speaker_device)
+
         # ---------------- TX chain ----------------
         self.mic_src, self._mic_device = audio_devices.open_with_fallback(
             lambda dev: audio.source(af_rate, dev, True),
@@ -219,9 +226,16 @@ class SSBTransceiver(gr.top_block):
             ssb_low_cutoff=cfg.radio.ssb_low_cutoff,
         )
         self.af_gain = blocks.multiply_const_ff(cfg.radio.af_gain)
+        # With virtual devices up, RX audio goes into the bigdish_rx sink and
+        # a loopback carries it on to the operator's speakers, so WSJT-X and
+        # the operator hear the same audio and the volume control moves only
+        # what the operator hears.
+        speaker = cfg.audio.speaker_device
+        if self.virtual_audio.enabled:
+            speaker = f"pulse:{self.virtual_audio.rx_sink}"
         self.spk_sink, self._spk_device = audio_devices.open_with_fallback(
             lambda dev: _make_nonblocking_sink(af_rate, dev),
-            cfg.audio.speaker_device, "playback", log)
+            speaker, "playback", log)
 
         self.connect(self.rx_lo, (self.rx_mixer, 1))
         self.connect(self.rx_mixer, self.rx_resamp, self.ssb_demod,
@@ -626,6 +640,8 @@ class SSBTransceiver(gr.top_block):
             "tx_drive": self.cfg.radio.tx_drive,
             "samp_rate": self.cfg.usrp.samp_rate,
             "fft_size": self.cfg.fft.size,
+            "wsjtx_tx_sink": (self.virtual_audio.tx_sink
+                              if self.virtual_audio.enabled else ""),
             "mic_device": self._mic_device,
             "speaker_device": self._spk_device,
             "sim": self.sim,

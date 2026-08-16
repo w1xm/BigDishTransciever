@@ -60,6 +60,7 @@ def main():
         publisher.stop()
         tb.stop()
         tb.wait()
+        tb.virtual_audio.stop()
         control.join(timeout=2)
         publisher.join(timeout=2)
     return 0
