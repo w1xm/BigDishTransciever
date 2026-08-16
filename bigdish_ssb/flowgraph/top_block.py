@@ -56,6 +56,9 @@ class SSBTransceiver(gr.top_block):
         self._lock = threading.Lock()
         self._ptt = False
         self._start_time = time.time()
+        # config tx_gain may itself exceed the ceiling; clamp before it reaches
+        # the sink so the limit holds no matter how the app was started
+        cfg.usrp.tx_gain = min(float(cfg.usrp.tx_gain), float(cfg.usrp.max_tx_gain))
 
         rf_rate = cfg.usrp.samp_rate
         af_rate = cfg.audio.samp_rate
@@ -325,7 +328,13 @@ class SSBTransceiver(gr.top_block):
             self.usrp_source.set_gain(gain, 0)
 
     def set_tx_gain(self, gain: float):
-        self.cfg.usrp.tx_gain = float(gain)
+        gain = float(gain)
+        limit = float(self.cfg.usrp.max_tx_gain)
+        if gain > limit:
+            log.warning("tx_gain %.1f dB above max_tx_gain %.1f dB; clamping",
+                        gain, limit)
+            gain = limit
+        self.cfg.usrp.tx_gain = gain
         if not self.sim:
             self.usrp_sink.set_gain(gain, 0)
 

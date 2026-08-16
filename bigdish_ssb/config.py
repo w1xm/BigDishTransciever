@@ -21,7 +21,10 @@ class UsrpConfig:
     center_freq: float = 1296.0e6
     samp_rate: float = 1.25e6
     rx_gain: float = 20.0
-    tx_gain: float = 20.0
+    tx_gain: float = 2.0
+    # Hard ceiling on TX gain: the UI slider tops out here and the flowgraph
+    # clamps any set_tx_gain to it, so a stray command can't overdrive the PA.
+    max_tx_gain: float = 3.0
     clock_source: str = "external"
     # Front-panel GPIO TX/RX control (FP0A pin0 out under ATR, pin1 confirm
     # in). Not used by the current TX-capable feeds; kept for future feeds

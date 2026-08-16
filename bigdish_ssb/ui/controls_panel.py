@@ -33,8 +33,14 @@ class ControlsPanel(QtWidgets.QGroupBox):
                                     lambda v: controller.set_param("rx_gain", v))
         form.addRow("RX gain", self.rx_gain)
 
-        self.tx_gain = self._slider(0, 40, controller.cfg.usrp.tx_gain,
-                                    lambda v: controller.set_param("tx_gain", v))
+        # 0.1 dB steps: the ceiling is usually only a few dB, too coarse for
+        # the whole-dB steps the other gain sliders use
+        max_tx_gain = controller.cfg.usrp.max_tx_gain
+        self.tx_gain = self._slider(0, max_tx_gain * 10,
+                                    min(controller.cfg.usrp.tx_gain, max_tx_gain) * 10,
+                                    lambda v: controller.set_param("tx_gain", v / 10))
+        self.tx_gain.setToolTip(f"Limited to {max_tx_gain:g} dB by config "
+                                "(usrp.max_tx_gain)")
         form.addRow("TX gain", self.tx_gain)
 
         self.af_gain = self._slider(0, 300, controller.cfg.radio.af_gain * 100,
@@ -112,7 +118,7 @@ class ControlsPanel(QtWidgets.QGroupBox):
             if "sideband" in state:
                 self.sideband.setCurrentText(state["sideband"])
             for slider, key, scale in (
-                    (self.rx_gain, "rx_gain", 1), (self.tx_gain, "tx_gain", 1),
+                    (self.rx_gain, "rx_gain", 1), (self.tx_gain, "tx_gain", 10),
                     (self.af_gain, "af_gain", 100), (self.mic_gain, "mic_gain", 100),
                     (self.tx_drive, "tx_drive", 100)):
                 if key in state and not slider.isSliderDown():
