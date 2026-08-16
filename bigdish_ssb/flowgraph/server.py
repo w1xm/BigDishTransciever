@@ -158,6 +158,10 @@ class ControlServer(threading.Thread):
         self._tb.set_sideband(str(req["sideband"]))
         return self._reply(True)
 
+    def _cmd_set_tx_processing(self, req):
+        self._tb.set_tx_processing(str(req["value"]))
+        return self._reply(True)
+
     def _cmd_set_ssb_cutoffs(self, req):
         self._tb.set_ssb_cutoffs(float(req["low"]), float(req["high"]))
         return self._reply(True)

@@ -20,6 +20,7 @@ gpio_control = false
 
 [radio]
 sideband = "upper"
+tx_processing = "speech"   # "speech" (AGC+limiter, voice) or "linear" (USB-D/LSB-D)
 ssb_low_cutoff = 20.0
 ssb_high_cutoff = 3.0e3
 max_burst_secs = 60.0   # burst-gate dead man; last resort behind sequencer + watchdog
@@ -56,3 +57,4 @@ client_path = "~/BigDish_Programs/BigDish_Sequencing/client"   # where sequencer
 [ui]
 ptt_key = "F13"        # foot pedals usually enumerate as HID keyboards
 waterfall_rows = 512
+rigctl_port = 4532     # hamlib NET rigctl server for WSJT-X; 0 = off

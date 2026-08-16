@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from PyQt5 import QtCore, QtWidgets
 
 from bigdish_ssb.ui.audio_fft_widget import AudioFftWidget
@@ -9,6 +11,9 @@ from bigdish_ssb.ui.controls_panel import ControlsPanel
 from bigdish_ssb.ui.fft_widget import FftWidget
 from bigdish_ssb.ui.ptt_input import PttButton, PttKeyFilter
 from bigdish_ssb.ui.radio_controller import Phase
+from bigdish_ssb.ui.rigctl_server import RigctlServer
+
+log = logging.getLogger("bigdish.ui")
 
 BENCH_BANNER = "BENCH MODE — SEQUENCER BYPASSED, DO NOT USE ON THE DISH"
 
@@ -103,6 +108,20 @@ class MainWindow(QtWidgets.QMainWindow):
         controller.tx_denied.connect(
             lambda why: self.statusBar().showMessage(f"TX denied: {why}", 5000))
         controller.fault_raised.connect(self._on_fault)
+
+        # ---- CAT server (WSJT-X etc.), off when rigctl_port is 0 ----
+        self.rigctl = None
+        if cfg.ui.rigctl_port:
+            try:
+                self.rigctl = RigctlServer(controller, cfg.ui.rigctl_port)
+                self.rigctl.rejected.connect(
+                    lambda why: self.statusBar().showMessage(f"CAT: {why}", 5000))
+                self._cat_lamp = QtWidgets.QLabel(f"CAT :{self.rigctl.port}")
+                self.statusBar().addPermanentWidget(self._cat_lamp)
+            except RuntimeError as exc:
+                # a busy port must not stop the operator using the radio
+                log.error("CAT server disabled: %s", exc)
+                self.statusBar().showMessage(f"CAT server disabled: {exc}", 10000)
 
         controller.refresh_audio_devices()
         self.resize(1280, 800)

@@ -13,6 +13,15 @@ from PyQt5 import QtCore, QtWidgets
 AF_DB_MIN = -20
 AF_DB_MAX = 40
 
+# Operating modes, named the way rigs label them: the "-D" variants are the
+# same sideband with the speech AGC out of the TX path (hamlib PKTUSB/PKTLSB).
+MODES = {
+    "USB": ("upper", "speech"),
+    "LSB": ("lower", "speech"),
+    "USB-D": ("upper", "linear"),
+    "LSB-D": ("lower", "linear"),
+}
+
 # SSB passband presets (low, high) in Hz. "wide" is the historical config
 # default; the digital passband is what WSJT-X and friends want.
 FILTER_PRESETS = {
@@ -50,11 +59,11 @@ class ControlsPanel(QtWidgets.QGroupBox):
         self.freq.valueChanged.connect(self._on_freq)
         form.addRow("Dial", self.freq)
 
-        self.sideband = QtWidgets.QComboBox()
-        self.sideband.addItems(["upper", "lower"])
-        self.sideband.currentTextChanged.connect(
-            self._guarded(lambda v: controller.set_param("sideband", v)))
-        form.addRow("Sideband", self.sideband)
+        self.mode = QtWidgets.QComboBox()
+        self.mode.addItems(list(MODES))
+        self.mode.setToolTip("USB-D/LSB-D bypass the speech AGC for digital modes")
+        self.mode.currentTextChanged.connect(self._guarded(self._on_mode))
+        form.addRow("Mode", self.mode)
 
         # Passband: presets for the common cases, spin boxes for anything
         # else. Both edges go out in one command so the flowgraph never sees
@@ -164,6 +173,11 @@ class ControlsPanel(QtWidgets.QGroupBox):
         form.addRow(label, row)
         return s
 
+    def _on_mode(self, name: str):
+        sideband, processing = MODES[name]
+        self._controller.set_param("sideband", sideband)
+        self._controller.set_param("tx_processing", processing)
+
     def _on_filter_preset(self, _index):
         edges = self.filt_preset.currentData()
         if edges is None:  # "custom" — the spin boxes stay as they are
@@ -213,8 +227,11 @@ class ControlsPanel(QtWidgets.QGroupBox):
         try:
             if "dial_freq" in state and not self.freq.hasFocus():
                 self.freq.setValue(state["dial_freq"] / 1e6)
-            if "sideband" in state:
-                self.sideband.setCurrentText(state["sideband"])
+            if "sideband" in state and "tx_processing" in state:
+                pair = (state["sideband"], state["tx_processing"])
+                name = next((n for n, p in MODES.items() if p == pair), None)
+                if name:
+                    self.mode.setCurrentText(name)
             for slider, key, scale in (
                     (self.rx_gain, "rx_gain", 1), (self.tx_gain, "tx_gain", 10),
                     (self.mic_gain, "mic_gain", 100),

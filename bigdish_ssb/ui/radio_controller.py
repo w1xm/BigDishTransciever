@@ -142,7 +142,8 @@ class RadioController(QtCore.QObject):
     def set_param(self, name: str, value):
         allowed = {"rx_gain": "set_rx_gain", "tx_gain": "set_tx_gain",
                    "af_gain": "set_af_gain", "mic_gain": "set_mic_gain",
-                   "tx_drive": "set_tx_drive", "sideband": "set_sideband"}
+                   "tx_drive": "set_tx_drive", "sideband": "set_sideband",
+                   "tx_processing": "set_tx_processing"}
         cmd = allowed[name]
         key = "sideband" if name == "sideband" else "value"
         self._link.send({"cmd": cmd, key: value})

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import queue
 import threading
 import time
@@ -20,6 +21,8 @@ import time
 import numpy as np
 import zmq
 from PyQt5 import QtCore
+
+log = logging.getLogger("bigdish.ui.link")
 
 PRIORITY_URGENT = 0   # emergency unkey
 PRIORITY_NORMAL = 1
@@ -74,8 +77,34 @@ class ZmqRadioLink(QtCore.QObject):
 
     def send(self, request: dict, urgent: bool = False):
         """Queue a JSON command; result arrives via command_finished/failed."""
+        if request.get("cmd") == "ptt" and not request.get("key"):
+            self._drop_queued_ptt()
         prio = PRIORITY_URGENT if urgent else PRIORITY_NORMAL
         self._queue.put((prio, next(self._seq), request))
+
+    def _drop_queued_ptt(self):
+        """Discard any key-down still waiting when an unkey is queued.
+
+        The queue is priority-ordered, so an urgent unkey overtakes a normal
+        key-down that has not gone out yet — and the flowgraph would then key
+        *after* the unkey, with the UI's refresh timer already stopped, so the
+        watchdog would trip and raise a fault. A key-down that an unkey has
+        already caught up with is dead anyway. Other commands keep their
+        original sequence numbers, so re-queueing does not reorder them.
+        """
+        kept = []
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            if item[2].get("cmd") != "ptt":
+                kept.append(item)
+            else:
+                log.warning("dropping queued ptt %s overtaken by unkey",
+                            item[2].get("key"))
+        for item in kept:
+            self._queue.put(item)
 
     def _check_alive(self):
         now_alive = (time.monotonic() - self._last_status) < ALIVE_TIMEOUT_S

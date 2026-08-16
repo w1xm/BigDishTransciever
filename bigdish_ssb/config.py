@@ -36,6 +36,11 @@ class UsrpConfig:
 @dataclasses.dataclass
 class RadioConfig:
     sideband: str = "upper"
+    # "speech": mic -> AGC -> limiter -> mod (voice).
+    # "linear": AGC bypassed (USB-D/LSB-D). A speech leveller pumps on the
+    # constant-envelope tones digital modes use and its recovery transient
+    # lands inside the transmission, so digital wants a straight path.
+    tx_processing: str = "speech"
     ssb_low_cutoff: float = 20.0
     ssb_high_cutoff: float = 3.0e3
     max_burst_secs: float = 120.0
@@ -85,6 +90,8 @@ class SequencerConfig:
 class UiConfig:
     ptt_key: str = "F13"
     waterfall_rows: int = 512
+    # Hamlib NET rigctl (CAT) server for WSJT-X etc.; 0 disables it.
+    rigctl_port: int = 4532
 
 
 @dataclasses.dataclass

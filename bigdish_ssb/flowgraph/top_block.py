@@ -1,6 +1,6 @@
 """Headless SSB transceiver top block.
 
-TX:  mic (pipewire) -> mic gain -> AGC -> limiter -> Weaver SSB mod (48k)
+TX:  mic (pipewire) -> mic gain -> [AGC, speech only] -> limiter -> mod (48k)
      -> rational resampler (audio -> RF rate) -> +offset mixer -> tx drive
      -> ptt_burst_gate -> USRP sink (tagged bursts drive the X300 ATR)
 
@@ -132,6 +132,14 @@ TX_AF_GAIN_CEILING = 1.0
 # clamps its transition width to 100 Hz (see Weaver_SSB_mod.grc), so a
 # passband near that width would be all skirt and no flat top.
 MIN_SSB_BANDWIDTH = 300.0
+TX_PROCESSING = ("speech", "linear")
+
+
+def _valid_tx_processing(mode: str) -> str:
+    mode = str(mode)
+    if mode not in TX_PROCESSING:
+        raise ValueError(f"tx_processing must be one of {TX_PROCESSING}, got {mode!r}")
+    return mode
 
 
 class SSBTransceiver(gr.top_block):
@@ -189,7 +197,12 @@ class SSBTransceiver(gr.top_block):
             max_burst_secs=cfg.radio.max_burst_secs,
         )
 
-        self.connect(self.mic_src, self.mic_gain, self.agc, self.limiter, self.ssb_mod)
+        # The limiter stays in both paths — it is a splatter guard, not part
+        # of the speech processing — so only the AGC is spliced in or out.
+        self._tx_processing = _valid_tx_processing(cfg.radio.tx_processing)
+        self.connect(self.mic_src, self.mic_gain)
+        self._connect_tx_processing()
+        self.connect(self.limiter, self.ssb_mod)
         self.connect(self.ssb_mod, self.tx_resamp, (self.tx_mixer, 0))
         self.connect(self.tx_lo, (self.tx_mixer, 1))
         self.connect(self.tx_mixer, self.tx_drive, self.gate)
@@ -469,6 +482,40 @@ class SSBTransceiver(gr.top_block):
         self.ssb_mod.set_sideband(sideband)
         self.ssb_demod.set_sideband(sideband)
 
+    def _connect_tx_processing(self):
+        if self._tx_processing == "speech":
+            self.connect(self.mic_gain, self.agc, self.limiter)
+        else:
+            self.connect(self.mic_gain, self.limiter)
+
+    def _disconnect_tx_processing(self):
+        if self._tx_processing == "speech":
+            self.disconnect(self.mic_gain, self.agc, self.limiter)
+        else:
+            self.disconnect(self.mic_gain, self.limiter)
+
+    def set_tx_processing(self, mode: str):
+        """Switch the mic path between voice ("speech") and digital ("linear").
+
+        Restructures the graph, so it takes the top block's lock and is
+        refused while keyed — same rule as an audio device swap.
+        """
+        mode = _valid_tx_processing(mode)
+        if mode == self._tx_processing:
+            return
+        if self._ptt:
+            raise RuntimeError("refusing to change TX processing while keyed")
+        self.lock()
+        try:
+            self._disconnect_tx_processing()
+            self._tx_processing = mode
+            self.cfg.radio.tx_processing = mode
+            self._connect_tx_processing()
+        finally:
+            self.unlock()
+        log.info("TX processing now %s (AGC %s)", mode,
+                 "in path" if mode == "speech" else "bypassed")
+
     def set_ssb_cutoffs(self, low: float, high: float):
         """Retune the SSB passband on both mod and demod, live.
 
@@ -571,6 +618,7 @@ class SSBTransceiver(gr.top_block):
             "rx_gain": self.cfg.usrp.rx_gain,
             "tx_gain": self.cfg.usrp.tx_gain,
             "sideband": self._sideband,
+            "tx_processing": self._tx_processing,
             "ssb_low_cutoff": self.cfg.radio.ssb_low_cutoff,
             "ssb_high_cutoff": self.cfg.radio.ssb_high_cutoff,
             "af_gain": self.cfg.radio.af_gain,
