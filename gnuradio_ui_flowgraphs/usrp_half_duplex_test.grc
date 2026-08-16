@@ -102,7 +102,7 @@ blocks:
   id: variable
   parameters:
     comment: ''
-    value: '20'
+    value: '30'
   states:
     bus_sink: false
     bus_source: false
@@ -130,7 +130,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [312, 580.0]
+    coordinate: [352, 572.0]
     rotation: 0
     state: enabled
 - name: blocks_message_debug_0
@@ -352,7 +352,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [616, 588.0]
+    coordinate: [672, 588.0]
     rotation: 0
     state: enabled
 - name: epy_block_1
