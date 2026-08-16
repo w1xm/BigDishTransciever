@@ -46,6 +46,12 @@ from bigdish_ssb.flowgraph.msg_tap import msg_tap
 RESAMP_INTERP = 625
 RESAMP_DECIM = 24
 
+# While keyed the speaker carries our own signal looped back through the
+# radio, which is far stronger than anything on the band. Cap AF gain at
+# unity for the duration so a high RX listening level doesn't blast the
+# operator (or feed the mic) on every transmission.
+TX_AF_GAIN_CEILING = 1.0
+
 
 class SSBTransceiver(gr.top_block):
     def __init__(self, cfg: Config, sim: bool = False, burst_callback=None):
@@ -289,6 +295,7 @@ class SSBTransceiver(gr.top_block):
             self.gate.set_ptt(self._ptt)
             if self.sim:
                 self.sim_tx_gate.set_k(1.0 if self._ptt else 0.0)
+            self._apply_af_gain()
 
     @property
     def dial_freq(self) -> float:
@@ -340,6 +347,18 @@ class SSBTransceiver(gr.top_block):
 
     def set_af_gain(self, gain: float):
         self.cfg.radio.af_gain = float(gain)
+        self._apply_af_gain()
+
+    def _apply_af_gain(self):
+        """Push the AF gain the operator asked for, capped while keyed.
+
+        cfg.radio.af_gain always holds the requested value, so unkeying
+        restores it and the status heartbeat keeps reporting the setting
+        rather than the transient TX cap.
+        """
+        gain = float(self.cfg.radio.af_gain)
+        if self._ptt:
+            gain = min(gain, TX_AF_GAIN_CEILING)
         self.af_gain.set_k(gain)
 
     def set_mic_gain(self, gain: float):
