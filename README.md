@@ -1,7 +1,18 @@
 # w1xm realtime sdr UI
-repository for nice UI/associated control scripts for an sdr for the microwave operating position/bigdish capable of handling realtime audio or linking into WSJTX and other programs
+repository for nice UI/associated control scripts for an sdr for the microwave 
+operating position/bigdish capable of handling realtime audio or linking into 
+WSJTX and other programs. Currently this is a bit cluttered, the core modulators 
+are hand designed, the surrounding wrapper and UI framework were done with Claude. 
+For the most part, this all seems to be working well at this point, but there are 
+still occasional timing glitches. The codebase as a whole has not been thoroughly 
+hand checked yet.
 
-Also needs to talk to w1xm-radar-1 for sequencing when being used with bigdish
+For use with WSJTX (on debian 12), take a look at `config/asound-bigdish.conf` and 
+do what it says. that will provide a set of audio pipes that can be selected in both 
+WSJT-X and the UI program here so they talk to each other. Eventually I will figure 
+out how to make this more seamless.
+
+--dsheen 2026/08/16
 
 ## bigdish_ssb — half-duplex SSB transceiver application
 
@@ -12,9 +23,16 @@ python -m bigdish_ssb.flowgraph [--sim]       # headless GNU Radio transceiver
 python -m bigdish_ssb.ui [--no-sequencer]     # PyQt operator UI
 ```
 
-or via the wrappers in `scripts/` (`run_flowgraph.sh`, `run_ui.sh`, and
-`run_bench.sh` which launches the full no-hardware stack: sim flowgraph +
-bench-mode UI).
+or via the wrappers in `scripts/` (`run_flowgraph.sh`, `run_ui.sh`, 
+`run_stack.sh`, and `run_bench.sh`). 
+
+`run_stack.sh` launches both programs and kills both of them gracefully 
+on exit.
+
+`run_bench.sh` launches the full no-hardware stack: sim flowgraph +
+bench-mode UI). It will run without the radio or acess to bigdish. 
+
+
 
 ### Architecture
 
@@ -32,13 +50,16 @@ bench-mode UI).
   a PTT button plus a global PTT key (`[ui] ptt_key`, default F13 — foot
   pedals that enumerate as HID keyboards work directly).
 * The sequencer protocol client is **imported from the sibling
-  BigDish_Sequencing checkout** (`[sequencer] client_path`), never copied,
-  so its safety semantics stay in sync with the server.
+  BigDish_Sequencing checkout** (`[sequencer] client_path`).
+* **Rigctl Server** (`bigdish_ssb/ui/rigctl_server.py`) provides a very 
+  basic rigctl interface to allow WSJTX to talk to the program. Note we lie 
+  about the PTT timing in this interface so it doesn't reflect the actual 
+  state change delay. 
 
 ### TX safety chain
 
 `RadioController` (`bigdish_ssb/ui/radio_controller.py`) is the single
-choke point — button, pedal, and any future rigctld front-end all call it:
+choke point — button, pedal, and rigctld front-end all call it:
 
 1. PTT press → `request_tx()` to the sequencer; the SDR is keyed **only
    after** the dish confirms `rf_path == TX` and `tx_inhibit == false`.
@@ -54,43 +75,9 @@ choke point — button, pedal, and any future rigctld front-end all call it:
 5. `--no-sequencer` **bench mode** (direct keying, loudly bannered) is for
    dummy-load bench work only; there is deliberately no runtime toggle.
 
-### Testing without hardware
-
-```
-# DSP correctness (Weaver mod/demod loopback, sideband rejection):
-conda run -n radioconda python -m pytest tests/
-
-# ZMQ plane + watchdog (against a running `--sim` flowgraph):
-conda run -n radioconda python scripts/poke_flowgraph.py
-
-# UI state machine, offscreen (against a running `--sim` flowgraph):
-QT_QPA_PLATFORM=offscreen conda run -n radioconda python scripts/ui_smoke_test.py
-
-# Full sequencer integration (also needs
-#   ws_server.py --mock --port 8799 --users <users.json> from BigDish_Sequencing;
-#   create users.json with gen_password.py, account test/test1234):
-QT_QPA_PLATFORM=offscreen conda run -n radioconda python scripts/ui_sequencer_test.py ws://127.0.0.1:8799
-```
-
-### Hardware bring-up checklist (bench, dummy load)
-
-1. RX only: run flowgraph without `--sim`, compare audio/waterfall against
-   `gnuradio_ui_flowgraphs/1296_forced_rx_with_48KHz_audio.grc`.
-2. TX keying: bench-mode PTT into a dummy load; verify ATR switching,
-   check the SSB mask and key clicks on a spectrum analyser (tune
-   `[radio] ramp_ms` if needed).
-3. Mic levels: set `[radio] mic_gain` / AGC drive so voice peaks stay
-   under the limiter; set `tx_drive` for clean DAC output.
-4. End-to-end with the real sequencer: full connect→auth→init→PTT flow,
-   then pull the network cable mid-TX (must unkey < 1 s) and `kill -9`
-   the UI mid-TX (flowgraph watchdog must unkey).
 
 ### Future extension points (designed for, not yet built)
 
-* **rigctld/CAT for WSJT-X**: a small TCP server speaking hamlib NET
-  rigctl that calls `RadioController.ptt_press("rigctld")` /
-  `set_dial_freq()` — prior art in
-  `~/Downloads/gnuradio-master/dsheen/ssb_transceiver/`.
 * **WSJT-X audio**: point `[audio] mic_device`/`speaker_device` at a
   pipewire virtual sink/source pair.
 * **FP0A forced-RX GPIO**: `[usrp] gpio_control = true` puts pin0 under
@@ -102,7 +89,7 @@ QT_QPA_PLATFORM=offscreen conda run -n radioconda python scripts/ui_sequencer_te
 
 ### Regenerating the Weaver DSP blocks
 
-The canonical sources are the GRC files in
+The original sources are the GRC files in
 `gnu_radio_components/mod_and_demod/`; the generated Python committed in
 `bigdish_ssb/flowgraph/` is refreshed with:
 
